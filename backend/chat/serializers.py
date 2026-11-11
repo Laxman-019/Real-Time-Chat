@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from django.contrib.auth.models import User
 
 from users.serializers import UserSerializer
 from .models import Room, Message
@@ -40,3 +41,16 @@ class RoomSerializer(serializers.ModelSerializer):
     def get_last_message(self, obj):
         msg = obj.messages.order_by("-timestamp").first()
         return MessageSerializer(msg).data if msg else None
+    
+
+class CreateGroupSerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=100)
+    member_ids = serializers.ListField(
+        child=serializers.IntegerField(), allow_empty=False
+    )
+
+    def validate_member_ids(self, ids):
+        ids = set(ids)
+        if User.objects.filter(id__in=ids).count() != len(ids):
+            raise serializers.ValidationError("One or more users do not exist.")
+        return list(ids)
