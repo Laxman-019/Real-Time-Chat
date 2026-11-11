@@ -1,0 +1,42 @@
+from rest_framework import serializers
+
+from users.serializers import UserSerializer
+from .models import Room, Message
+
+
+class MessageSerializer(serializers.ModelSerializer):
+    sender = UserSerializer(read_only=True)
+
+    class Meta:
+        model = Message
+        fields = ("id", "room", "sender", "text", "timestamp")
+        read_only_fields = ("id", "sender", "timestamp")
+
+
+class RoomSerializer(serializers.ModelSerializer):
+    members = UserSerializer(many=True, read_only=True)
+    display_name = serializers.SerializerMethodField()
+    last_message = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Room
+        fields = (
+            "id", "name", "is_group", "members",
+            "display_name", "last_message", "created_at",
+        )
+
+    def get_display_name(self, obj):
+        # Group chats show the room name.
+        # Private chats show the OTHER person's username.
+        if obj.is_group:
+            return obj.name
+        request = self.context.get("request")
+        if request:
+            for member in obj.members.all():
+                if member.id != request.user.id:
+                    return member.username
+        return obj.name or "Private chat"
+
+    def get_last_message(self, obj):
+        msg = obj.messages.order_by("-timestamp").first()
+        return MessageSerializer(msg).data if msg else None

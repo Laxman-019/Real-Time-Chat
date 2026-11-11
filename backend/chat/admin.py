@@ -1,3 +1,17 @@
 from django.contrib import admin
+from .models import Room, Message
 
-# Register your models here.
+
+@admin.register(Room)
+class RoomAdmin(admin.ModelAdmin):
+    list_display = ("id", "name", "is_group", "created_at")
+    filter_horizontal = ("members",)
+
+
+@admin.register(Message)
+class MessageAdmin(admin.ModelAdmin):
+    list_display = ("id", "room", "sender", "short_text", "timestamp")
+    list_filter = ("room",)
+
+    def short_text(self, obj):
+        return obj.text[:40]
