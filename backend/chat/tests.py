@@ -2,6 +2,12 @@ from django.contrib.auth.models import User
 from rest_framework.test import APITestCase
 
 from .models import Message, Room
+from channels.db import database_sync_to_async
+from channels.testing import WebsocketCommunicator
+from django.test import TransactionTestCase
+from rest_framework_simplejwt.tokens import AccessToken
+
+from config.asgi import application
 
 
 class ChatAPITests(APITestCase):
@@ -42,3 +48,46 @@ class ChatAPITests(APITestCase):
         res = self.client.get(f"/api/chat/rooms/{room.id}/messages/")
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.data["results"][0]["text"], "second")
+        
+        
+class ChatConsumerTests(TransactionTestCase):
+    def setUp(self):
+        self.a = User.objects.create_user("a", password="Test@12345")
+        self.b = User.objects.create_user("b", password="Test@12345")
+        self.c = User.objects.create_user("c", password="Test@12345")
+        self.room = Room.objects.create(is_group=False)
+        self.room.members.add(self.a, self.b)
+
+    def url(self, user):
+        return f"/ws/chat/{self.room.id}/?token={AccessToken.for_user(user)}"
+
+    async def test_message_is_broadcast_and_saved(self):
+        ca = WebsocketCommunicator(application, self.url(self.a))
+        cb = WebsocketCommunicator(application, self.url(self.b))
+        self.assertTrue((await ca.connect())[0])
+        self.assertTrue((await cb.connect())[0])
+
+        await ca.send_json_to({"text": "hi b"})
+        self.assertEqual((await cb.receive_json_from())["message"]["text"], "hi b")
+        self.assertEqual((await ca.receive_json_from())["message"]["sender"]["username"], "a")
+
+        count = await database_sync_to_async(Message.objects.count)()
+        self.assertEqual(count, 1)
+
+        await ca.disconnect()
+        await cb.disconnect()
+
+    async def test_non_member_rejected(self):
+        comm = WebsocketCommunicator(application, self.url(self.c))
+        self.assertFalse((await comm.connect())[0])
+
+    async def test_invalid_token_rejected(self):
+        comm = WebsocketCommunicator(application, f"/ws/chat/{self.room.id}/?token=garbage")
+        self.assertFalse((await comm.connect())[0])
+
+    async def test_empty_message_returns_error(self):
+        comm = WebsocketCommunicator(application, self.url(self.a))
+        await comm.connect()
+        await comm.send_json_to({"text": "   "})
+        self.assertEqual((await comm.receive_json_from())["type"], "error")
+        await comm.disconnect()

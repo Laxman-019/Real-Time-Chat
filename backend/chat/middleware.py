@@ -24,8 +24,9 @@ class JWTAuthMiddleware(BaseMiddleware):
 
         if token:
             try:
-                validated = AccessToken(token)  
+                validated = AccessToken(token)   # checks signature + expiry
+                scope["user"] = await get_user(validated["user_id"])
             except (TokenError, KeyError):
-                pass 
+                pass  # stays AnonymousUser; the consumer will reject it
 
         return await super().__call__(scope, receive, send)
