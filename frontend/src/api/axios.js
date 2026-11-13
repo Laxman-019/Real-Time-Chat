@@ -34,3 +34,30 @@ api.interceptors.response.use(
     return Promise.reject(error);
   }
 );
+
+function isExpiring(token, bufferSeconds = 30) {
+  try {
+    const payload = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    const { exp } = JSON.parse(atob(payload));
+    return exp * 1000 - Date.now() < bufferSeconds * 1000;
+  } catch {
+    return true;
+  }
+}
+
+// Returns a usable access token, refreshing it if needed. Returns null if logged out.
+export async function getValidAccessToken() {
+  const token = localStorage.getItem("access");
+  const refresh = localStorage.getItem("refresh");
+
+  if (token && !isExpiring(token)) return token;
+  if (!refresh) return null;
+
+  try {
+    const { data } = await axios.post(`${BASE_URL}/auth/token/refresh/`, { refresh });
+    localStorage.setItem("access", data.access);
+    return data.access;
+  } catch {
+    return null;
+  }
+}
