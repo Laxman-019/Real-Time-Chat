@@ -1,61 +1,79 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { fetchRooms } from "../api/chat";
+import ChatWindow from "../components/ChatWindow";
+import NewChatModal from "../components/NewChatModal";
+import Sidebar from "../components/Sidebar";
 import { useAuth } from "../context/AuthContext";
-import useChatSocket from "../hooks/useChatSocket";
+
+const lastActivity = (room) => room.last_message?.timestamp || room.created_at;
+const byRecent = (a, b) => new Date(lastActivity(b)) - new Date(lastActivity(a));
 
 export default function Chat() {
   const { user, logout } = useAuth();
-  const [roomId, setRoomId] = useState(1);
-  const [messages, setMessages] = useState([]);
-  const [text, setText] = useState("");
+  const [rooms, setRooms] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [activeId, setActiveId] = useState(null);
+  const [showModal, setShowModal] = useState(false);
 
-  const { status, send } = useChatSocket(roomId, (event) => {
-    if (event.type === "message") setMessages((prev) => [...prev, event.message]);
-    if (event.type === "error") alert(event.detail);
-  });
+  useEffect(() => {
+    fetchRooms()
+      .then((data) => setRooms([...data].sort(byRecent)))
+      .finally(() => setLoading(false));
+  }, []);
 
-  const submit = (e) => {
-    e.preventDefault();
-    if (send(text)) setText("");
+  
+  const handleNewMessage = useCallback((roomId, message) => {
+    setRooms((prev) => {
+      const target = prev.find((r) => r.id === roomId);
+      if (!target) return prev;
+      return [{ ...target, last_message: message }, ...prev.filter((r) => r.id !== roomId)];
+    });
+  }, []);
+
+  const handleRoomReady = (room) => {
+    setRooms((prev) => (prev.some((r) => r.id === room.id) ? prev : [room, ...prev]));
+    setActiveId(room.id);
+    setShowModal(false);
   };
 
+  const activeRoom = rooms.find((r) => r.id === activeId);
+
   return (
-    <div className="min-h-screen bg-gray-900 text-white p-6 max-w-xl mx-auto">
-      <div className="flex justify-between items-center mb-4">
-        <h1 className="text-xl font-bold">{user.username}</h1>
-        <button onClick={logout} className="px-3 py-1 bg-red-600 rounded">Logout</button>
-      </div>
-
-      <div className="mb-4 flex gap-3 items-center">
-        <label>Room ID</label>
-        <input
-          type="number"
-          value={roomId}
-          onChange={(e) => { setMessages([]); setRoomId(Number(e.target.value)); }}
-          className="w-20 p-1 rounded bg-gray-700"
+    <div className="h-dvh flex bg-gray-900 text-white">
+      
+      <aside
+        className={`${activeRoom ? "hidden md:flex" : "flex"} w-full md:w-80 shrink-0 flex-col border-r border-gray-700`}
+      >
+        <Sidebar
+          rooms={rooms}
+          loading={loading}
+          activeId={activeId}
+          user={user}
+          onSelect={setActiveId}
+          onNewChat={() => setShowModal(true)}
+          onLogout={logout}
         />
-        <span className="text-sm text-gray-400">status: {status}</span>
-      </div>
+      </aside>
 
-      <div className="h-72 overflow-y-auto bg-gray-800 rounded p-3 space-y-2 mb-3">
-        {messages.map((m) => (
-          <div key={m.id}>
-            <b>{m.sender.username}:</b> {m.text}
+      <main className={`${activeRoom ? "flex" : "hidden md:flex"} flex-1 min-w-0 flex-col`}>
+        {activeRoom ? (
+          <ChatWindow
+            key={activeRoom.id}
+            room={activeRoom}
+            user={user}
+            onBack={() => setActiveId(null)}
+            onNewMessage={handleNewMessage}
+          />
+        ) : (
+          <div className="flex-1 flex items-center justify-center text-gray-500">
+            Select a chat or start a new one
           </div>
-        ))}
-      </div>
+        )}
+      </main>
 
-      <form onSubmit={submit} className="flex gap-2">
-        <input
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          disabled={status !== "open"}
-          placeholder="Type a message"
-          className="flex-1 p-2 rounded bg-gray-700 disabled:opacity-50"
-        />
-        <button disabled={status !== "open"} className="px-4 bg-blue-600 rounded disabled:opacity-50">
-          Send
-        </button>
-      </form>
+      {showModal && (
+        <NewChatModal onClose={() => setShowModal(false)} onRoomReady={handleRoomReady} />
+      )}
     </div>
   );
 }
