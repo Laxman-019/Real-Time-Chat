@@ -91,3 +91,20 @@ class ChatConsumerTests(TransactionTestCase):
         await comm.send_json_to({"text": "   "})
         self.assertEqual((await comm.receive_json_from())["type"], "error")
         await comm.disconnect()
+        
+
+def test_pagination_has_no_overlap(self):
+    room = Room.objects.create(is_group=False)
+    room.members.add(self.a, self.b)
+    Message.objects.bulk_create(
+        [Message(room=room, sender=self.a, text=f"m{i}") for i in range(45)]
+    )
+    self.client.force_authenticate(self.a)
+    p1 = self.client.get(f"/api/chat/rooms/{room.id}/messages/?page=1").data
+    p2 = self.client.get(f"/api/chat/rooms/{room.id}/messages/?page=2").data
+    ids1 = {m["id"] for m in p1["results"]}
+    ids2 = {m["id"] for m in p2["results"]}
+    self.assertEqual(len(ids1), 30)
+    self.assertEqual(len(ids2), 15)
+    self.assertTrue(ids1.isdisjoint(ids2))
+    self.assertIsNone(p2["next"])
