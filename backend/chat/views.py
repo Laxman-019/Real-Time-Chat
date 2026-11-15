@@ -87,4 +87,4 @@ class MessageListView(generics.ListAPIView):
     def get_queryset(self):
         room = get_object_or_404(my_rooms(self.request.user), id=self.kwargs["room_id"])
 
-        return room.messages.select_related("sender").order_by("-timestamp")
+        return room.messages.select_related("sender").order_by("-timestamp", "-id")
