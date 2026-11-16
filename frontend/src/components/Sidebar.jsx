@@ -1,6 +1,7 @@
 import Avatar from "./Avatar";
+import { isRoomOnline } from "../utils/rooms";
 
-export default function Sidebar({ rooms, activeId, loading, user, onSelect, onNewChat, onLogout }) {
+export default function Sidebar({ rooms, activeId, loading, user, onlineIds, onSelect, onNewChat, onLogout }) {
   return (
     <div className="flex flex-col h-full">
       <div className="p-4 flex items-center justify-between border-b border-gray-700">
@@ -43,7 +44,7 @@ export default function Sidebar({ rooms, activeId, loading, user, onSelect, onNe
                 room.id === activeId ? "bg-gray-800" : ""
               }`}
             >
-              <Avatar name={room.display_name || "?"} />
+              <Avatar name={room.display_name || "?"} online={isRoomOnline(room, user.id, onlineIds)} />
               <div className="min-w-0">
                 <p className="font-medium truncate">{room.display_name}</p>
                 <p className="text-sm text-gray-400 truncate">{preview}</p>
