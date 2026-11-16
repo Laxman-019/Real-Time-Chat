@@ -1,11 +1,22 @@
 import json
+import time
 
+from asgiref.sync import sync_to_async
 from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncWebsocketConsumer
+from django.contrib.auth.models import User
+from django.core.cache import cache
 
 from .models import Message, Room
 
 MAX_LENGTH = 2000
+TYPING_MIN_INTERVAL = 1.0     
+SNAPSHOT_MIN_INTERVAL = 1.0
+PRESENCE_TTL = 90            
+
+
+def presence_key(user_id):
+    return f"presence:{user_id}"
 
 
 class ChatConsumer(AsyncWebsocketConsumer):
@@ -13,8 +24,8 @@ class ChatConsumer(AsyncWebsocketConsumer):
         self.user = self.scope["user"]
         self.room_id = self.scope["url_route"]["kwargs"]["room_id"]
         self.group_name = f"chat_{self.room_id}"
+        self.last_typing = float("-inf")
 
-        # Reject strangers and non-members (the handshake fails with HTTP 403)
         if not self.user.is_authenticated or not await self.is_member():
             await self.close()
             return
@@ -26,14 +37,20 @@ class ChatConsumer(AsyncWebsocketConsumer):
         if hasattr(self, "group_name"):
             await self.channel_layer.group_discard(self.group_name, self.channel_name)
 
-    # Client -> server
+    
     async def receive(self, text_data=None, bytes_data=None):
         try:
             data = json.loads(text_data)
         except (TypeError, json.JSONDecodeError):
             return await self.send_error("Invalid JSON.")
 
-        text = data.get("text", "") if isinstance(data, dict) else ""
+        if not isinstance(data, dict):
+            return await self.send_error("Invalid message.")
+
+        if data.get("type") == "typing":
+            return await self.handle_typing()
+
+        text = data.get("text", "")
         text = text.strip() if isinstance(text, str) else ""
 
         if not text:
@@ -48,14 +65,32 @@ class ChatConsumer(AsyncWebsocketConsumer):
             {"type": "chat.message", "message": message},
         )
 
-    # Group -> this client. "chat.message" maps to this method name.
+    async def handle_typing(self):
+        now = time.monotonic()
+        if now - self.last_typing < TYPING_MIN_INTERVAL:
+            return  
+        self.last_typing = now
+
+        await self.channel_layer.group_send(
+            self.group_name,
+            {
+                "type": "chat.typing",
+                "user": {"id": self.user.id, "username": self.user.username},
+            },
+        )
+
+    
     async def chat_message(self, event):
         await self.send(text_data=json.dumps({"type": "message", "message": event["message"]}))
+
+    async def chat_typing(self, event):
+        if event["user"]["id"] == self.user.id:
+            return
+        await self.send(text_data=json.dumps({"type": "typing", "user": event["user"]}))
 
     async def send_error(self, detail):
         await self.send(text_data=json.dumps({"type": "error", "detail": detail}))
 
-    # Database helpers
     @database_sync_to_async
     def is_member(self):
         return Room.objects.filter(id=self.room_id, members=self.user).exists()
@@ -74,3 +109,116 @@ class ChatConsumer(AsyncWebsocketConsumer):
             "text": msg.text,
             "timestamp": msg.timestamp.isoformat(),
         }
+
+
+class UserConsumer(AsyncWebsocketConsumer):
+    """One connection per browser tab for as long as the chat page is open."""
+
+    async def connect(self):
+        self.user = self.scope["user"]
+        if not self.user.is_authenticated:
+            await self.close()
+            return
+
+        self.group_name = f"user_{self.user.id}"
+        self.last_snapshot = float("-inf")
+
+        await self.channel_layer.group_add(self.group_name, self.channel_name)
+        await self.accept()
+
+        went_online = await self.mark_online()
+        self.counted = True
+
+        await self.send_snapshot()
+        if went_online:
+            await self.broadcast_presence(True)
+
+    async def disconnect(self, close_code):
+        if hasattr(self, "group_name"):
+            await self.channel_layer.group_discard(self.group_name, self.channel_name)
+        if getattr(self, "counted", False):
+            if await self.mark_offline():
+                await self.broadcast_presence(False)
+
+    async def receive(self, text_data=None, bytes_data=None):
+        try:
+            data = json.loads(text_data)
+        except (TypeError, json.JSONDecodeError):
+            return
+        if not isinstance(data, dict):
+            return
+
+        kind = data.get("type")
+        if kind == "ping":  
+            await self.refresh_presence()
+            await self.send(text_data=json.dumps({"type": "pong"}))
+        elif kind == "snapshot":  
+            now = time.monotonic()
+            if now - self.last_snapshot >= SNAPSHOT_MIN_INTERVAL:
+                self.last_snapshot = now
+                await self.send_snapshot()
+
+  
+    async def presence_update(self, event):
+        await self.send(
+            text_data=json.dumps(
+                {"type": "presence", "user_id": event["user_id"], "online": event["online"]}
+            )
+        )
+
+    async def send_snapshot(self):
+        ids = await self.get_contact_ids()
+        online = await self.online_among(ids)
+        await self.send(text_data=json.dumps({"type": "presence_snapshot", "online_ids": online}))
+
+    async def broadcast_presence(self, online):
+        for contact_id in await self.get_contact_ids():
+            await self.channel_layer.group_send(
+                f"user_{contact_id}",
+                {"type": "presence.update", "user_id": self.user.id, "online": online},
+            )
+
+   
+    @database_sync_to_async
+    def get_contact_ids(self):
+        """Everyone who shares at least one room with me."""
+        return list(
+            User.objects.filter(chat_rooms__in=self.user.chat_rooms.all())
+            .exclude(id=self.user.id)
+            .values_list("id", flat=True)
+            .distinct()
+        )
+
+    @sync_to_async
+    def mark_online(self):
+        key = presence_key(self.user.id)
+        try:
+            count = cache.incr(key)
+        except ValueError:  
+            cache.add(key, 0, PRESENCE_TTL)
+            count = cache.incr(key)
+        cache.touch(key, PRESENCE_TTL)
+        return count == 1
+
+    @sync_to_async
+    def mark_offline(self):
+        key = presence_key(self.user.id)
+        try:
+            count = cache.decr(key)
+        except ValueError: 
+            return True
+        if count <= 0:
+            cache.delete(key)
+            return True
+        return False
+
+    @sync_to_async
+    def refresh_presence(self):
+        key = presence_key(self.user.id)
+        if not cache.touch(key, PRESENCE_TTL):
+            cache.set(key, 1, PRESENCE_TTL)
+
+    @sync_to_async
+    def online_among(self, ids):
+        found = cache.get_many([presence_key(i) for i in ids])
+        return [i for i in ids if found.get(presence_key(i), 0) > 0]

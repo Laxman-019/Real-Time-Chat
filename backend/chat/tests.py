@@ -9,6 +9,14 @@ from rest_framework_simplejwt.tokens import AccessToken
 
 from config.asgi import application
 
+from django.core.cache import cache
+from django.test import TransactionTestCase, override_settings
+
+LOCAL_BACKENDS = dict(
+    CHANNEL_LAYERS={"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}},
+    CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}},
+)
+
 
 class ChatAPITests(APITestCase):
     def setUp(self):
@@ -92,6 +100,35 @@ class ChatConsumerTests(TransactionTestCase):
         self.assertEqual((await comm.receive_json_from())["type"], "error")
         await comm.disconnect()
         
+    async def test_typing_reaches_others_not_sender(self):
+        ca = WebsocketCommunicator(application, self.url(self.a))
+        cb = WebsocketCommunicator(application, self.url(self.b))
+        await ca.connect()
+        await cb.connect()
+
+        await ca.send_json_to({"type": "typing"})
+        event = await cb.receive_json_from()
+        self.assertEqual(event["type"], "typing")
+        self.assertEqual(event["user"]["username"], "a")
+        self.assertTrue(await ca.receive_nothing())  
+
+        await ca.disconnect()
+        await cb.disconnect()
+
+    async def test_typing_is_throttled(self):
+        ca = WebsocketCommunicator(application, self.url(self.a))
+        cb = WebsocketCommunicator(application, self.url(self.b))
+        await ca.connect()
+        await cb.connect()
+
+        await ca.send_json_to({"type": "typing"})
+        await ca.send_json_to({"type": "typing"})
+        await cb.receive_json_from()
+        self.assertTrue(await cb.receive_nothing())
+
+        await ca.disconnect()
+        await cb.disconnect()
+        
 
 def test_pagination_has_no_overlap(self):
     room = Room.objects.create(is_group=False)
@@ -108,3 +145,70 @@ def test_pagination_has_no_overlap(self):
     self.assertEqual(len(ids2), 15)
     self.assertTrue(ids1.isdisjoint(ids2))
     self.assertIsNone(p2["next"])
+    
+
+@override_settings(**LOCAL_BACKENDS)
+class PresenceTests(TransactionTestCase):
+    def setUp(self):
+        cache.clear()  
+        self.a = User.objects.create_user("a", password="Test@12345")
+        self.b = User.objects.create_user("b", password="Test@12345")
+        self.c = User.objects.create_user("c", password="Test@12345")
+        self.room = Room.objects.create(is_group=False)
+        self.room.members.add(self.a, self.b) 
+    async def connect_user(self, user):
+        url = f"/ws/user/?token={AccessToken.for_user(user)}"
+        comm = WebsocketCommunicator(application, url)
+        connected, _ = await comm.connect()
+        self.assertTrue(connected)
+        return comm
+
+    async def test_snapshot_and_online_broadcast(self):
+        ca = await self.connect_user(self.a)
+        self.assertEqual((await ca.receive_json_from())["online_ids"], [])
+
+        cb = await self.connect_user(self.b)
+        snap = await cb.receive_json_from()
+        self.assertEqual(snap["type"], "presence_snapshot")
+        self.assertEqual(snap["online_ids"], [self.a.id])
+
+        update = await ca.receive_json_from()
+        self.assertEqual(update, {"type": "presence", "user_id": self.b.id, "online": True})
+
+        await ca.disconnect()
+        await cb.disconnect()
+
+    async def test_offline_only_after_last_connection_closes(self):
+        ca = await self.connect_user(self.a)
+        await ca.receive_json_from()
+
+        cb1 = await self.connect_user(self.b)
+        await cb1.receive_json_from()
+        await ca.receive_json_from()  
+
+        cb2 = await self.connect_user(self.b)  
+        await cb2.receive_json_from()
+        self.assertTrue(await ca.receive_nothing()) 
+
+        await cb1.disconnect()
+        self.assertTrue(await ca.receive_nothing()) 
+
+        await cb2.disconnect()
+        update = await ca.receive_json_from()
+        self.assertEqual(update, {"type": "presence", "user_id": self.b.id, "online": False})
+
+        await ca.disconnect()
+
+    async def test_non_contact_is_not_notified(self):
+        cc = await self.connect_user(self.c)
+        await cc.receive_json_from()
+        ca = await self.connect_user(self.a)
+        await ca.receive_json_from()
+        self.assertTrue(await cc.receive_nothing())
+        await cc.disconnect()
+        await ca.disconnect()
+
+    async def test_anonymous_rejected(self):
+        comm = WebsocketCommunicator(application, "/ws/user/")
+        connected, _ = await comm.connect()
+        self.assertFalse(connected)

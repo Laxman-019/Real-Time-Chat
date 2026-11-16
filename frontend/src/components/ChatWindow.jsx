@@ -6,11 +6,12 @@ import useChatSocket from "../hooks/useChatSocket";
 import { dayKey, dayLabel } from "../utils/dates";
 import Avatar from "./Avatar";
 import MessageBubble from "./MessageBubble";
+import { isRoomOnline } from "../utils/rooms";
 
 const NEAR_BOTTOM_PX = 120;
 const TOP_TRIGGER_PX = 80;
 
-export default function ChatWindow({ room, user, onBack, onNewMessage }) {
+export default function ChatWindow({ room, user, onlineIds, onBack, onNewMessage }) {
   const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadingOlder, setLoadingOlder] = useState(false);
@@ -18,6 +19,9 @@ export default function ChatWindow({ room, user, onBack, onNewMessage }) {
   const [error, setError] = useState("");
   const [text, setText] = useState("");
   const [unseen, setUnseen] = useState(0);
+  const [typing, setTyping] = useState({});
+  const typingTimers = useRef({});
+  const lastTypingSent = useRef(0);
 
   const listRef = useRef(null);
   const inputRef = useRef(null);
@@ -28,7 +32,6 @@ export default function ChatWindow({ room, user, onBack, onNewMessage }) {
   const loadingOlderRef = useRef(false);
   const hadDisconnectRef = useRef(false);
 
-  
   const addMessages = useCallback((incoming) => {
     setMessages((prev) => {
       const byId = new Map(prev.map((m) => [m.id, m]));
@@ -37,11 +40,37 @@ export default function ChatWindow({ room, user, onBack, onNewMessage }) {
     });
   }, []);
 
+  const clearTyping = useCallback((userId) => {
+    clearTimeout(typingTimers.current[userId]);
+    delete typingTimers.current[userId];
+    setTyping((prev) => {
+      if (!(userId in prev)) return prev;
+      const next = { ...prev };
+      delete next[userId];
+      return next;
+    });
+  }, []);
+
+  const markTyping = useCallback(
+    (who) => {
+      setTyping((prev) => ({ ...prev, [who.id]: who.username }));
+      clearTimeout(typingTimers.current[who.id]);
+      typingTimers.current[who.id] = setTimeout(() => clearTyping(who.id), 4000);
+    },
+    [clearTyping]
+  );
+
+  useEffect(() => {
+    const timers = typingTimers.current;
+    return () => Object.values(timers).forEach(clearTimeout);
+  }, []);
+
  
   const handleEvent = useCallback(
     (event) => {
       if (event.type === "message") {
         const msg = event.message;
+        clearTyping(msg.sender.id); 
         if (msg.sender.id === user.id || nearBottomRef.current) {
           scrollActionRef.current = "bottom";
         } else {
@@ -49,16 +78,17 @@ export default function ChatWindow({ room, user, onBack, onNewMessage }) {
         }
         addMessages([msg]);
         onNewMessage(room.id, msg);
+      } else if (event.type === "typing") {
+        markTyping(event.user);
       } else if (event.type === "error") {
         setError(event.detail);
       }
     },
-    [addMessages, onNewMessage, room.id, user.id]
+    [addMessages, onNewMessage, room.id, user.id, clearTyping, markTyping]
   );
 
-  const { status, send } = useChatSocket(room.id, handleEvent);
+  const { status, send, sendTyping } = useChatSocket(room.id, handleEvent);
 
- 
   useLayoutEffect(() => {
     const el = listRef.current;
     if (!el) return;
@@ -71,7 +101,6 @@ export default function ChatWindow({ room, user, onBack, onNewMessage }) {
     }
     scrollActionRef.current = null;
   }, [messages]);
-
 
   useEffect(() => {
     let cancelled = false;
@@ -94,7 +123,6 @@ export default function ChatWindow({ room, user, onBack, onNewMessage }) {
     };
   }, [room.id, addMessages]);
 
- 
   const loadOlder = useCallback(async () => {
     const el = listRef.current;
     if (!el || loadingOlderRef.current || !hasMore) return;
@@ -116,7 +144,6 @@ export default function ChatWindow({ room, user, onBack, onNewMessage }) {
     }
   }, [room.id, hasMore, addMessages]);
 
-  
   useEffect(() => {
     const el = listRef.current;
     if (!loading && hasMore && el && el.scrollHeight <= el.clientHeight) {
@@ -124,7 +151,7 @@ export default function ChatWindow({ room, user, onBack, onNewMessage }) {
     }
   }, [messages, hasMore, loading, loadOlder]);
 
-  // After a dropped connection comes back, fetch what we missed
+  
   useEffect(() => {
     if (status === "reconnecting") hadDisconnectRef.current = true;
 
@@ -152,7 +179,6 @@ export default function ChatWindow({ room, user, onBack, onNewMessage }) {
     el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
   };
 
- 
   useEffect(() => {
     const el = inputRef.current;
     if (!el) return;
@@ -165,6 +191,7 @@ export default function ChatWindow({ room, user, onBack, onNewMessage }) {
     if (!trimmed) return;
     if (send(trimmed)) {
       setText("");
+      lastTypingSent.current = 0; 
       setError("");
       requestAnimationFrame(() => inputRef.current?.focus());
     } else {
@@ -173,12 +200,40 @@ export default function ChatWindow({ room, user, onBack, onNewMessage }) {
   };
 
   const handleKeyDown = (e) => {
-   
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       submit();
     }
   };
+
+  const handleChange = (e) => {
+    const value = e.target.value;
+    setText(value);
+   
+    if (value.trim() && Date.now() - lastTypingSent.current > 2000) {
+      lastTypingSent.current = Date.now();
+      sendTyping();
+    }
+  };
+
+  const names = Object.values(typing);
+  const typingText =
+    names.length === 0
+      ? ""
+      : names.length === 1
+      ? `${names[0]} is typing...`
+      : names.length === 2
+      ? `${names[0]} and ${names[1]} are typing...`
+      : "Several people are typing...";
+
+  const othersOnline = room.members.filter(
+    (m) => m.id !== user.id && onlineIds.has(m.id)
+  ).length;
+  const subtitle = room.is_group
+    ? `${room.members.length} members · ${othersOnline} online`
+    : othersOnline > 0
+    ? "Online"
+    : "Offline";
 
   const topStrip = loading
     ? "Loading messages..."
@@ -192,15 +247,13 @@ export default function ChatWindow({ room, user, onBack, onNewMessage }) {
 
   return (
     <div className="flex flex-col h-full">
-      {/* Header */}
+     
       <div className="p-4 flex items-center gap-3 border-b border-gray-700">
         <button onClick={onBack} className="md:hidden text-xl pr-1" aria-label="Back">←</button>
-        <Avatar name={room.display_name || "?"} />
+        <Avatar name={room.display_name || "?"} online={isRoomOnline(room, user.id, onlineIds)} />
         <div>
           <p className="font-semibold">{room.display_name}</p>
-          {room.is_group && (
-            <p className="text-xs text-gray-400">{room.members.length} members</p>
-          )}
+          <p className="text-xs text-gray-400">{subtitle}</p>
         </div>
       </div>
 
@@ -210,7 +263,6 @@ export default function ChatWindow({ room, user, onBack, onNewMessage }) {
         </div>
       )}
 
-      
       <div className="relative flex-1 min-h-0">
         <div
           ref={listRef}
@@ -258,14 +310,15 @@ export default function ChatWindow({ room, user, onBack, onNewMessage }) {
         )}
       </div>
 
-      {/* Input */}
+      
+      <div className="h-5 px-4 text-xs text-gray-400 italic">{typingText}</div>
       {error && <p className="px-4 text-red-400 text-sm">{error}</p>}
       <div className="p-3 border-t border-gray-700 flex items-end gap-2">
         <textarea
           ref={inputRef}
           rows={1}
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={handleChange}
           onKeyDown={handleKeyDown}
           disabled={status !== "open"}
           maxLength={2000}

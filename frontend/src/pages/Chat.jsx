@@ -4,6 +4,7 @@ import ChatWindow from "../components/ChatWindow";
 import NewChatModal from "../components/NewChatModal";
 import Sidebar from "../components/Sidebar";
 import { useAuth } from "../context/AuthContext";
+import usePresence from "../hooks/usePresence";
 
 const lastActivity = (room) => room.last_message?.timestamp || room.created_at;
 const byRecent = (a, b) => new Date(lastActivity(b)) - new Date(lastActivity(a));
@@ -14,6 +15,7 @@ export default function Chat() {
   const [loading, setLoading] = useState(true);
   const [activeId, setActiveId] = useState(null);
   const [showModal, setShowModal] = useState(false);
+  const { onlineIds, requestSnapshot } = usePresence();
 
   useEffect(() => {
     fetchRooms()
@@ -21,7 +23,6 @@ export default function Chat() {
       .finally(() => setLoading(false));
   }, []);
 
-  
   const handleNewMessage = useCallback((roomId, message) => {
     setRooms((prev) => {
       const target = prev.find((r) => r.id === roomId);
@@ -34,13 +35,13 @@ export default function Chat() {
     setRooms((prev) => (prev.some((r) => r.id === room.id) ? prev : [room, ...prev]));
     setActiveId(room.id);
     setShowModal(false);
+    requestSnapshot(); 
   };
 
   const activeRoom = rooms.find((r) => r.id === activeId);
 
   return (
     <div className="h-dvh flex bg-gray-900 text-white">
-      
       <aside
         className={`${activeRoom ? "hidden md:flex" : "flex"} w-full md:w-80 shrink-0 flex-col border-r border-gray-700`}
       >
@@ -49,6 +50,7 @@ export default function Chat() {
           loading={loading}
           activeId={activeId}
           user={user}
+          onlineIds={onlineIds}
           onSelect={setActiveId}
           onNewChat={() => setShowModal(true)}
           onLogout={logout}
@@ -61,6 +63,7 @@ export default function Chat() {
             key={activeRoom.id}
             room={activeRoom}
             user={user}
+            onlineIds={onlineIds}
             onBack={() => setActiveId(null)}
             onNewMessage={handleNewMessage}
           />
