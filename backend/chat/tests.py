@@ -12,6 +12,9 @@ from config.asgi import application
 from django.core.cache import cache
 from django.test import TransactionTestCase, override_settings
 
+from asgiref.sync import sync_to_async
+from .notify import notify_room_created, notify_room_read
+
 LOCAL_BACKENDS = dict(
     CHANNEL_LAYERS={"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}},
     CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}},
@@ -56,6 +59,50 @@ class ChatAPITests(APITestCase):
         res = self.client.get(f"/api/chat/rooms/{room.id}/messages/")
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.data["results"][0]["text"], "second")
+        
+    
+    def _room_with(self, *users):
+        room = Room.objects.create(is_group=len(users) > 2)
+        room.members.add(*users)
+        return room
+
+    def test_unread_counts_exclude_own_messages(self):
+        room = self._room_with(self.a, self.b)
+        Message.objects.create(room=room, sender=self.a, text="1")
+        Message.objects.create(room=room, sender=self.a, text="2")
+        Message.objects.create(room=room, sender=self.b, text="3")
+
+        self.client.force_authenticate(self.b)
+        self.assertEqual(self.client.get("/api/chat/rooms/").data[0]["unread_count"], 2)
+        self.client.force_authenticate(self.a)
+        self.assertEqual(self.client.get("/api/chat/rooms/").data[0]["unread_count"], 1)
+
+    def test_mark_read_clears_and_never_goes_backwards(self):
+        room = self._room_with(self.a, self.b)
+        m1 = Message.objects.create(room=room, sender=self.a, text="1")
+        Message.objects.create(room=room, sender=self.a, text="2")
+        self.client.force_authenticate(self.b)
+        url = f"/api/chat/rooms/{room.id}/read/"
+
+        res = self.client.post(url, {"last_read_id": m1.id})
+        self.assertEqual(res.data["unread_count"], 1)
+
+        res = self.client.post(url, {"last_read_id": 99999})   
+        self.assertEqual(res.data["unread_count"], 0)
+
+        res = self.client.post(url, {"last_read_id": m1.id})   
+        self.assertEqual(res.data["unread_count"], 0)
+
+        self.assertEqual(self.client.post(url, {"last_read_id": "abc"}).status_code, 400)
+
+        Message.objects.create(room=room, sender=self.a, text="3")
+        self.assertEqual(self.client.get("/api/chat/rooms/").data[0]["unread_count"], 1)
+
+    def test_mark_read_requires_membership(self):
+        room = self._room_with(self.a, self.b)
+        self.client.force_authenticate(self.c)
+        res = self.client.post(f"/api/chat/rooms/{room.id}/read/")
+        self.assertEqual(res.status_code, 404)
         
         
 class ChatConsumerTests(TransactionTestCase):
@@ -212,3 +259,57 @@ class PresenceTests(TransactionTestCase):
         comm = WebsocketCommunicator(application, "/ws/user/")
         connected, _ = await comm.connect()
         self.assertFalse(connected)
+        
+    async def test_message_updates_every_members_user_socket(self):
+        ca = await self.connect_user(self.a)
+        await ca.receive_json_from()                 
+        cb = await self.connect_user(self.b)
+        await cb.receive_json_from()                
+        await ca.receive_json_from()                
+        cc = await self.connect_user(self.c)        
+        await cc.receive_json_from()                
+
+        chat = WebsocketCommunicator(
+            application, f"/ws/chat/{self.room.id}/?token={AccessToken.for_user(self.a)}"
+        )
+        self.assertTrue((await chat.connect())[0])
+        await chat.send_json_to({"text": "hello"})
+
+        for comm in (ca, cb):
+            event = await comm.receive_json_from()
+            self.assertEqual(event["type"], "room_message")
+            self.assertEqual(event["message"]["text"], "hello")
+            self.assertEqual(event["message"]["room"], self.room.id)
+        self.assertTrue(await cc.receive_nothing())
+
+        for comm in (chat, ca, cb, cc):
+            await comm.disconnect()
+
+    async def test_room_created_notifies_only_the_other_members(self):
+        ca = await self.connect_user(self.a)
+        await ca.receive_json_from()
+        cb = await self.connect_user(self.b)
+        await cb.receive_json_from()
+        await ca.receive_json_from()
+
+        await sync_to_async(notify_room_created)(self.room, self.a)
+
+        self.assertEqual(
+            await cb.receive_json_from(),
+            {"type": "room_created", "room_id": self.room.id},
+        )
+        self.assertTrue(await ca.receive_nothing())
+        await ca.disconnect()
+        await cb.disconnect()
+
+    async def test_read_state_syncs_to_my_other_tabs(self):
+        tab = await self.connect_user(self.b)
+        await tab.receive_json_from()
+
+        await sync_to_async(notify_room_read)(self.b, self.room.id, 0)
+
+        self.assertEqual(
+            await tab.receive_json_from(),
+            {"type": "room_read", "room_id": self.room.id, "unread_count": 0},
+        )
+        await tab.disconnect()

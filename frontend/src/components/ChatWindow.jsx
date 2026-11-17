@@ -1,7 +1,7 @@
 import {
   Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState,
 } from "react";
-import { fetchMessages } from "../api/chat";
+import { fetchMessages, markRead } from "../api/chat";
 import useChatSocket from "../hooks/useChatSocket";
 import { dayKey, dayLabel } from "../utils/dates";
 import Avatar from "./Avatar";
@@ -11,7 +11,7 @@ import { isRoomOnline } from "../utils/rooms";
 const NEAR_BOTTOM_PX = 120;
 const TOP_TRIGGER_PX = 80;
 
-export default function ChatWindow({ room, user, onlineIds, onBack, onNewMessage }) {
+export default function ChatWindow({ room, user, onlineIds, onBack, onNewMessage, onRead }) {
   const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadingOlder, setLoadingOlder] = useState(false);
@@ -20,6 +20,8 @@ export default function ChatWindow({ room, user, onlineIds, onBack, onNewMessage
   const [text, setText] = useState("");
   const [unseen, setUnseen] = useState(0);
   const [typing, setTyping] = useState({});
+  const [atBottom, setAtBottom] = useState(true);
+  const lastMarkedRef = useRef(0);
   const typingTimers = useRef({});
   const lastTypingSent = useRef(0);
 
@@ -170,6 +172,7 @@ export default function ChatWindow({ room, user, onlineIds, onBack, onNewMessage
     const el = listRef.current;
     nearBottomRef.current =
       el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM_PX;
+    setAtBottom(nearBottomRef.current);   
     if (nearBottomRef.current) setUnseen(0);
     if (el.scrollTop < TOP_TRIGGER_PX) loadOlder();
   };
@@ -178,6 +181,33 @@ export default function ChatWindow({ room, user, onlineIds, onBack, onNewMessage
     const el = listRef.current;
     el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
   };
+
+ 
+  const latestId = messages.length ? messages[messages.length - 1].id : 0;
+
+  useEffect(() => {
+    if (loading || !latestId) return;
+
+    const tryMark = () => {
+      if (document.visibilityState !== "visible") return;   
+      if (!atBottom) return;                                
+      if (lastMarkedRef.current >= latestId) return;       
+
+      lastMarkedRef.current = latestId;
+      markRead(room.id, latestId)
+        .then((data) => onRead(room.id, data.unread_count))
+        .catch(() => {
+          lastMarkedRef.current = 0;  
+        });
+    };
+
+    const timer = setTimeout(tryMark, 400);   
+    document.addEventListener("visibilitychange", tryMark);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", tryMark);
+    };
+  }, [latestId, loading, atBottom, room.id, onRead]);
 
   useEffect(() => {
     const el = inputRef.current;

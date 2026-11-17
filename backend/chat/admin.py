@@ -1,5 +1,6 @@
 from django.contrib import admin
-from .models import Room, Message
+from .models import Room, Message, RoomRead
+
 
 
 @admin.register(Room)
@@ -15,3 +16,9 @@ class MessageAdmin(admin.ModelAdmin):
 
     def short_text(self, obj):
         return obj.text[:40]
+    
+    
+
+@admin.register(RoomRead)
+class RoomReadAdmin(admin.ModelAdmin):
+    list_display = ("user", "room", "last_read_id", "updated_at")
