@@ -3,6 +3,7 @@ from django.contrib.auth.models import User
 
 from users.serializers import UserSerializer
 from .models import Room, Message
+from .services import unread_count_for
 
 
 class MessageSerializer(serializers.ModelSerializer):
@@ -18,17 +19,17 @@ class RoomSerializer(serializers.ModelSerializer):
     members = UserSerializer(many=True, read_only=True)
     display_name = serializers.SerializerMethodField()
     last_message = serializers.SerializerMethodField()
+    unread_count = serializers.SerializerMethodField()
 
     class Meta:
         model = Room
         fields = (
             "id", "name", "is_group", "members",
-            "display_name", "last_message", "created_at",
+            "display_name", "last_message", "unread_count", "created_at",
         )
 
     def get_display_name(self, obj):
-        # Group chats show the room name.
-        # Private chats show the OTHER person's username.
+        
         if obj.is_group:
             return obj.name
         request = self.context.get("request")
@@ -41,7 +42,14 @@ class RoomSerializer(serializers.ModelSerializer):
     def get_last_message(self, obj):
         msg = obj.messages.order_by("-timestamp").first()
         return MessageSerializer(msg).data if msg else None
-    
+
+    def get_unread_count(self, obj):
+        annotated = getattr(obj, "unread_count", None)  
+        if annotated is not None:
+            return annotated
+        request = self.context.get("request")
+        return unread_count_for(obj, request.user) if request else 0
+
 
 class CreateGroupSerializer(serializers.Serializer):
     name = serializers.CharField(max_length=100)

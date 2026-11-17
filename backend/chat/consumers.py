@@ -10,9 +10,9 @@ from django.core.cache import cache
 from .models import Message, Room
 
 MAX_LENGTH = 2000
-TYPING_MIN_INTERVAL = 1.0     
+TYPING_MIN_INTERVAL = 1.0
 SNAPSHOT_MIN_INTERVAL = 1.0
-PRESENCE_TTL = 90            
+PRESENCE_TTL = 90
 
 
 def presence_key(user_id):
@@ -37,7 +37,6 @@ class ChatConsumer(AsyncWebsocketConsumer):
         if hasattr(self, "group_name"):
             await self.channel_layer.group_discard(self.group_name, self.channel_name)
 
-    
     async def receive(self, text_data=None, bytes_data=None):
         try:
             data = json.loads(text_data)
@@ -58,17 +57,23 @@ class ChatConsumer(AsyncWebsocketConsumer):
         if len(text) > MAX_LENGTH:
             return await self.send_error(f"Message too long (max {MAX_LENGTH} characters).")
 
-        message = await self.save_message(text)
+        message, member_ids = await self.save_message(text)
 
+       
         await self.channel_layer.group_send(
-            self.group_name,
-            {"type": "chat.message", "message": message},
+            self.group_name, {"type": "chat.message", "message": message}
         )
+
+       
+        for member_id in member_ids:
+            await self.channel_layer.group_send(
+                f"user_{member_id}", {"type": "room.update", "message": message}
+            )
 
     async def handle_typing(self):
         now = time.monotonic()
         if now - self.last_typing < TYPING_MIN_INTERVAL:
-            return  
+            return
         self.last_typing = now
 
         await self.channel_layer.group_send(
@@ -79,7 +84,6 @@ class ChatConsumer(AsyncWebsocketConsumer):
             },
         )
 
-    
     async def chat_message(self, event):
         await self.send(text_data=json.dumps({"type": "message", "message": event["message"]}))
 
@@ -98,7 +102,10 @@ class ChatConsumer(AsyncWebsocketConsumer):
     @database_sync_to_async
     def save_message(self, text):
         msg = Message.objects.create(room_id=self.room_id, sender=self.user, text=text)
-        return {
+        member_ids = list(
+            User.objects.filter(chat_rooms__id=self.room_id).values_list("id", flat=True)
+        )
+        message = {
             "id": msg.id,
             "room": msg.room_id,
             "sender": {
@@ -109,6 +116,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
             "text": msg.text,
             "timestamp": msg.timestamp.isoformat(),
         }
+        return message, member_ids
 
 
 class UserConsumer(AsyncWebsocketConsumer):
@@ -149,22 +157,34 @@ class UserConsumer(AsyncWebsocketConsumer):
             return
 
         kind = data.get("type")
-        if kind == "ping":  
+        if kind == "ping":
             await self.refresh_presence()
             await self.send(text_data=json.dumps({"type": "pong"}))
-        elif kind == "snapshot":  
+        elif kind == "snapshot":
             now = time.monotonic()
             if now - self.last_snapshot >= SNAPSHOT_MIN_INTERVAL:
                 self.last_snapshot = now
                 await self.send_snapshot()
 
-  
     async def presence_update(self, event):
         await self.send(
             text_data=json.dumps(
                 {"type": "presence", "user_id": event["user_id"], "online": event["online"]}
             )
         )
+
+    async def room_update(self, event):
+        await self.send(text_data=json.dumps({"type": "room_message", "message": event["message"]}))
+
+    async def room_created(self, event):
+        await self.send(text_data=json.dumps({"type": "room_created", "room_id": event["room_id"]}))
+
+    async def room_read(self, event):
+        await self.send(text_data=json.dumps({
+            "type": "room_read",
+            "room_id": event["room_id"],
+            "unread_count": event["unread_count"],
+        }))
 
     async def send_snapshot(self):
         ids = await self.get_contact_ids()
@@ -178,7 +198,6 @@ class UserConsumer(AsyncWebsocketConsumer):
                 {"type": "presence.update", "user_id": self.user.id, "online": online},
             )
 
-   
     @database_sync_to_async
     def get_contact_ids(self):
         """Everyone who shares at least one room with me."""
@@ -194,7 +213,7 @@ class UserConsumer(AsyncWebsocketConsumer):
         key = presence_key(self.user.id)
         try:
             count = cache.incr(key)
-        except ValueError:  
+        except ValueError:
             cache.add(key, 0, PRESENCE_TTL)
             count = cache.incr(key)
         cache.touch(key, PRESENCE_TTL)
@@ -205,7 +224,7 @@ class UserConsumer(AsyncWebsocketConsumer):
         key = presence_key(self.user.id)
         try:
             count = cache.decr(key)
-        except ValueError: 
+        except ValueError:
             return True
         if count <= 0:
             cache.delete(key)

@@ -1,21 +1,39 @@
 from django.contrib.auth.models import User
+from django.db.models import Count, IntegerField, Max, OuterRef, Subquery
+from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
 from rest_framework import generics, status
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import Room
-from .serializers import (
-    CreateGroupSerializer,
-    MessageSerializer,
-    RoomSerializer,
-)
+from .models import Message, Room, RoomRead
+from .notify import notify_room_created, notify_room_read
+from .serializers import CreateGroupSerializer, MessageSerializer, RoomSerializer
+from .services import unread_count_for
 
 
 def my_rooms(user):
-    """Only rooms this user belongs to."""
-    return Room.objects.filter(members=user).prefetch_related("members").distinct()
+    """Only this user's rooms, each annotated with unread_count (single query)."""
+    last_read = RoomRead.objects.filter(
+        room=OuterRef("pk"), user=user
+    ).values("last_read_id")[:1]
+
+    unread = (
+        Message.objects.filter(room=OuterRef("pk"), id__gt=OuterRef("last_read"))
+        .exclude(sender=user)
+        .order_by()
+        .values("room")
+        .annotate(c=Count("id"))
+        .values("c")
+    )
+
+    return (
+        Room.objects.filter(members=user)
+        .annotate(last_read=Coalesce(Subquery(last_read), 0, output_field=IntegerField()))
+        .annotate(unread_count=Coalesce(Subquery(unread), 0, output_field=IntegerField()))
+        .prefetch_related("members")
+    )
 
 
 class MessagePagination(PageNumberPagination):
@@ -27,8 +45,7 @@ class MessagePagination(PageNumberPagination):
 class RoomListCreateView(APIView):
     def get(self, request):
         rooms = my_rooms(request.user)
-        data = RoomSerializer(rooms, many=True, context={"request": request}).data
-        return Response(data)
+        return Response(RoomSerializer(rooms, many=True, context={"request": request}).data)
 
     def post(self, request):
         serializer = CreateGroupSerializer(data=request.data)
@@ -41,6 +58,7 @@ class RoomListCreateView(APIView):
         )
         members = User.objects.filter(id__in=serializer.validated_data["member_ids"])
         room.members.add(request.user, *members)
+        notify_room_created(room, request.user)
 
         data = RoomSerializer(room, context={"request": request}).data
         return Response(data, status=status.HTTP_201_CREATED)
@@ -67,6 +85,7 @@ class PrivateRoomView(APIView):
         if room is None:
             room = Room.objects.create(is_group=False, created_by=request.user)
             room.members.add(request.user, other)
+            notify_room_created(room, request.user)
             created = True
 
         data = RoomSerializer(room, context={"request": request}).data
@@ -86,5 +105,26 @@ class MessageListView(generics.ListAPIView):
 
     def get_queryset(self):
         room = get_object_or_404(my_rooms(self.request.user), id=self.kwargs["room_id"])
-
         return room.messages.select_related("sender").order_by("-timestamp", "-id")
+
+
+class MarkReadView(APIView):
+    """POST {"last_read_id": N}: 'I have seen everything up to message N'."""
+
+    def post(self, request, room_id):
+        room = get_object_or_404(Room.objects.filter(members=request.user), id=room_id)
+        latest = room.messages.aggregate(m=Max("id"))["m"] or 0
+
+        try:
+            target = int(request.data.get("last_read_id", latest))
+        except (TypeError, ValueError):
+            return Response({"detail": "last_read_id must be an integer."}, status=400)
+        target = max(0, min(target, latest))   # clamp: can't "read" messages that don't exist
+
+        obj, _ = RoomRead.objects.get_or_create(user=request.user, room=room)
+        # Only ever move forward, so a late/out-of-order request can't un-read anything
+        RoomRead.objects.filter(pk=obj.pk, last_read_id__lt=target).update(last_read_id=target)
+
+        unread = unread_count_for(room, request.user)
+        notify_room_read(request.user, room.id, unread)   # sync my other tabs
+        return Response({"room_id": room.id, "unread_count": unread})

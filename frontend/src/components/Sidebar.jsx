@@ -32,6 +32,7 @@ export default function Sidebar({ rooms, activeId, loading, user, onlineIds, onS
 
         {rooms.map((room) => {
           const last = room.last_message;
+          const unread = room.unread_count || 0;
           const preview = last
             ? `${last.sender.id === user.id ? "You: " : ""}${last.text}`
             : "No messages yet";
@@ -45,10 +46,19 @@ export default function Sidebar({ rooms, activeId, loading, user, onlineIds, onS
               }`}
             >
               <Avatar name={room.display_name || "?"} online={isRoomOnline(room, user.id, onlineIds)} />
-              <div className="min-w-0">
-                <p className="font-medium truncate">{room.display_name}</p>
-                <p className="text-sm text-gray-400 truncate">{preview}</p>
+              <div className="flex-1 min-w-0">
+                <p className={`truncate ${unread > 0 ? "font-bold" : "font-medium"}`}>
+                  {room.display_name}
+                </p>
+                <p className={`text-sm truncate ${unread > 0 ? "text-gray-200" : "text-gray-400"}`}>
+                  {preview}
+                </p>
               </div>
+              {unread > 0 && (
+                <span className="shrink-0 min-w-5 h-5 px-1.5 rounded-full bg-blue-600 text-xs font-semibold flex items-center justify-center">
+                  {unread > 99 ? "99+" : unread}
+                </span>
+              )}
             </button>
           );
         })}

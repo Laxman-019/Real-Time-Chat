@@ -15,3 +15,10 @@ export const fetchMessages = (roomId, page = 1) =>
   api
     .get(`/chat/rooms/${roomId}/messages/`, { params: { page } })
     .then((r) => r.data);
+
+
+export const fetchRoom = (roomId) =>
+  api.get(`/chat/rooms/${roomId}/`).then((r) => r.data);
+
+export const markRead = (roomId, lastReadId) =>
+  api.post(`/chat/rooms/${roomId}/read/`, { last_read_id: lastReadId }).then((r) => r.data);

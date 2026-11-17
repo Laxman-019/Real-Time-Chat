@@ -38,3 +38,18 @@ class Message(models.Model):
 
     def __str__(self):
         return f"{self.sender.username}: {self.text[:30]}"
+    
+
+class RoomRead(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="room_reads")
+    room = models.ForeignKey(Room, on_delete=models.CASCADE, related_name="reads")
+    last_read_id = models.BigIntegerField(default=0)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["user", "room"], name="unique_room_read")
+        ]
+
+    def __str__(self):
+        return f"{self.user} read up to #{self.last_read_id} in room {self.room_id}"
