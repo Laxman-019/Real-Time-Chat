@@ -59,12 +59,10 @@ class ChatConsumer(AsyncWebsocketConsumer):
 
         message, member_ids = await self.save_message(text)
 
-       
         await self.channel_layer.group_send(
             self.group_name, {"type": "chat.message", "message": message}
         )
 
-       
         for member_id in member_ids:
             await self.channel_layer.group_send(
                 f"user_{member_id}", {"type": "room.update", "message": message}
@@ -92,6 +90,13 @@ class ChatConsumer(AsyncWebsocketConsumer):
             return
         await self.send(text_data=json.dumps({"type": "typing", "user": event["user"]}))
 
+    async def message_deleted(self, event):
+        await self.send(text_data=json.dumps({
+            "type": "message_deleted",
+            "room": event["room"],
+            "message_id": event["message_id"],
+        }))
+
     async def send_error(self, detail):
         await self.send(text_data=json.dumps({"type": "error", "detail": detail}))
 
@@ -115,6 +120,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
             },
             "text": msg.text,
             "timestamp": msg.timestamp.isoformat(),
+            "is_deleted": False,
         }
         return message, member_ids
 
@@ -184,6 +190,13 @@ class UserConsumer(AsyncWebsocketConsumer):
             "type": "room_read",
             "room_id": event["room_id"],
             "unread_count": event["unread_count"],
+        }))
+
+    async def room_message_deleted(self, event):
+        await self.send(text_data=json.dumps({
+            "type": "room_message_deleted",
+            "room_id": event["room"],
+            "message_id": event["message_id"],
         }))
 
     async def send_snapshot(self):

@@ -1,5 +1,5 @@
 from django.contrib.auth.models import User
-from rest_framework.test import APITestCase
+from rest_framework.test import APIClient, APITestCase
 
 from .models import Message, Room
 from channels.db import database_sync_to_async
@@ -103,6 +103,52 @@ class ChatAPITests(APITestCase):
         self.client.force_authenticate(self.c)
         res = self.client.post(f"/api/chat/rooms/{room.id}/read/")
         self.assertEqual(res.status_code, 404)
+
+    def test_sender_can_delete_and_text_is_wiped(self):
+        room = self._room_with(self.a, self.b)
+        msg = Message.objects.create(room=room, sender=self.a, text="secret")
+        self.client.force_authenticate(self.a)
+        url = f"/api/chat/messages/{msg.id}/"
+
+        self.assertEqual(self.client.delete(url).status_code, 204)
+        self.assertEqual(self.client.delete(url).status_code, 204)   
+
+        msg.refresh_from_db()
+        self.assertEqual(msg.text, "")
+        self.assertIsNotNone(msg.deleted_at)
+
+        self.client.force_authenticate(self.b)
+        item = self.client.get(f"/api/chat/rooms/{room.id}/messages/").data["results"][0]
+        self.assertTrue(item["is_deleted"])
+        self.assertEqual(item["text"], "")
+
+    def test_other_member_cannot_delete(self):
+        room = self._room_with(self.a, self.b)
+        msg = Message.objects.create(room=room, sender=self.a, text="mine")
+        self.client.force_authenticate(self.b)
+        self.assertEqual(self.client.delete(f"/api/chat/messages/{msg.id}/").status_code, 403)
+        msg.refresh_from_db()
+        self.assertEqual(msg.text, "mine")
+
+    def test_non_member_gets_404_on_delete(self):
+        room = self._room_with(self.a, self.b)
+        msg = Message.objects.create(room=room, sender=self.a, text="x")
+        self.client.force_authenticate(self.c)
+        self.assertEqual(self.client.delete(f"/api/chat/messages/{msg.id}/").status_code, 404)
+
+    def test_deleted_message_is_not_unread(self):
+        room = self._room_with(self.a, self.b)
+        m1 = Message.objects.create(room=room, sender=self.a, text="1")
+        Message.objects.create(room=room, sender=self.a, text="2")
+
+        self.client.force_authenticate(self.b)
+        self.assertEqual(self.client.get("/api/chat/rooms/").data[0]["unread_count"], 2)
+
+        self.client.force_authenticate(self.a)
+        self.client.delete(f"/api/chat/messages/{m1.id}/")
+
+        self.client.force_authenticate(self.b)
+        self.assertEqual(self.client.get("/api/chat/rooms/").data[0]["unread_count"], 1)
         
         
 class ChatConsumerTests(TransactionTestCase):
@@ -175,6 +221,37 @@ class ChatConsumerTests(TransactionTestCase):
 
         await ca.disconnect()
         await cb.disconnect()
+
+    async def test_delete_is_broadcast_to_room_and_user_sockets(self):
+        msg = await database_sync_to_async(Message.objects.create)(
+            room=self.room, sender=self.a, text="oops"
+        )
+        chat_b = WebsocketCommunicator(application, self.url(self.b))
+        await chat_b.connect()
+        user_b = WebsocketCommunicator(
+            application, f"/ws/user/?token={AccessToken.for_user(self.b)}"
+        )
+        await user_b.connect()
+        await user_b.receive_json_from()   
+
+        def delete_as_a():
+            client = APIClient()
+            client.force_authenticate(self.a)
+            return client.delete(f"/api/chat/messages/{msg.id}/")
+
+        res = await sync_to_async(delete_as_a)()
+        self.assertEqual(res.status_code, 204)
+
+        self.assertEqual(
+            await chat_b.receive_json_from(),
+            {"type": "message_deleted", "room": self.room.id, "message_id": msg.id},
+        )
+        self.assertEqual(
+            await user_b.receive_json_from(),
+            {"type": "room_message_deleted", "room_id": self.room.id, "message_id": msg.id},
+        )
+        await chat_b.disconnect()
+        await user_b.disconnect()
         
 
 def test_pagination_has_no_overlap(self):

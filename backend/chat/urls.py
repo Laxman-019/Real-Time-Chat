@@ -6,6 +6,7 @@ from .views import (
     RoomDetailView,
     RoomListCreateView,
     MarkReadView,
+    MessageDeleteView,
 )
 
 urlpatterns = [
@@ -14,4 +15,5 @@ urlpatterns = [
     path("rooms/<int:pk>/", RoomDetailView.as_view()),
     path("rooms/<int:room_id>/messages/", MessageListView.as_view()),
     path("rooms/<int:room_id>/read/", MarkReadView.as_view()),
+    path("messages/<int:pk>/", MessageDeleteView.as_view()),
 ]

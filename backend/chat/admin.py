@@ -11,7 +11,7 @@ class RoomAdmin(admin.ModelAdmin):
 
 @admin.register(Message)
 class MessageAdmin(admin.ModelAdmin):
-    list_display = ("id", "room", "sender", "short_text", "timestamp")
+    list_display = ("id", "room", "sender", "short_text", "timestamp", "deleted_at")
     list_filter = ("room",)
 
     def short_text(self, obj):

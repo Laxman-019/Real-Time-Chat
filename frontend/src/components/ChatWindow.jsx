@@ -1,7 +1,7 @@
 import {
   Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState,
 } from "react";
-import { fetchMessages, markRead } from "../api/chat";
+import { deleteMessage, fetchMessages, markRead } from "../api/chat";
 import useChatSocket from "../hooks/useChatSocket";
 import { dayKey, dayLabel } from "../utils/dates";
 import Avatar from "./Avatar";
@@ -67,12 +67,18 @@ export default function ChatWindow({ room, user, onlineIds, onBack, onNewMessage
     return () => Object.values(timers).forEach(clearTimeout);
   }, []);
 
- 
+  const markDeleted = useCallback((messageId) => {
+    setMessages((prev) =>
+      prev.map((m) => (m.id === messageId ? { ...m, text: "", is_deleted: true } : m))
+    );
+  }, []);
+
+  // Live events
   const handleEvent = useCallback(
     (event) => {
       if (event.type === "message") {
         const msg = event.message;
-        clearTyping(msg.sender.id); 
+        clearTyping(msg.sender.id);
         if (msg.sender.id === user.id || nearBottomRef.current) {
           scrollActionRef.current = "bottom";
         } else {
@@ -82,11 +88,13 @@ export default function ChatWindow({ room, user, onlineIds, onBack, onNewMessage
         onNewMessage(room.id, msg);
       } else if (event.type === "typing") {
         markTyping(event.user);
+      } else if (event.type === "message_deleted") {
+        markDeleted(event.message_id);
       } else if (event.type === "error") {
         setError(event.detail);
       }
     },
-    [addMessages, onNewMessage, room.id, user.id, clearTyping, markTyping]
+    [addMessages, onNewMessage, room.id, user.id, clearTyping, markTyping, markDeleted]
   );
 
   const { status, send, sendTyping } = useChatSocket(room.id, handleEvent);
@@ -153,7 +161,6 @@ export default function ChatWindow({ room, user, onlineIds, onBack, onNewMessage
     }
   }, [messages, hasMore, loading, loadOlder]);
 
-  
   useEffect(() => {
     if (status === "reconnecting") hadDisconnectRef.current = true;
 
@@ -172,7 +179,7 @@ export default function ChatWindow({ room, user, onlineIds, onBack, onNewMessage
     const el = listRef.current;
     nearBottomRef.current =
       el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM_PX;
-    setAtBottom(nearBottomRef.current);   
+    setAtBottom(nearBottomRef.current);
     if (nearBottomRef.current) setUnseen(0);
     if (el.scrollTop < TOP_TRIGGER_PX) loadOlder();
   };
@@ -182,26 +189,25 @@ export default function ChatWindow({ room, user, onlineIds, onBack, onNewMessage
     el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
   };
 
- 
   const latestId = messages.length ? messages[messages.length - 1].id : 0;
 
   useEffect(() => {
     if (loading || !latestId) return;
 
     const tryMark = () => {
-      if (document.visibilityState !== "visible") return;   
-      if (!atBottom) return;                                
-      if (lastMarkedRef.current >= latestId) return;       
+      if (document.visibilityState !== "visible") return;
+      if (!atBottom) return;
+      if (lastMarkedRef.current >= latestId) return;
 
       lastMarkedRef.current = latestId;
       markRead(room.id, latestId)
         .then((data) => onRead(room.id, data.unread_count))
         .catch(() => {
-          lastMarkedRef.current = 0;  
+          lastMarkedRef.current = 0;
         });
     };
 
-    const timer = setTimeout(tryMark, 400);   
+    const timer = setTimeout(tryMark, 400);
     document.addEventListener("visibilitychange", tryMark);
     return () => {
       clearTimeout(timer);
@@ -221,7 +227,7 @@ export default function ChatWindow({ room, user, onlineIds, onBack, onNewMessage
     if (!trimmed) return;
     if (send(trimmed)) {
       setText("");
-      lastTypingSent.current = 0; 
+      lastTypingSent.current = 0;
       setError("");
       requestAnimationFrame(() => inputRef.current?.focus());
     } else {
@@ -239,7 +245,7 @@ export default function ChatWindow({ room, user, onlineIds, onBack, onNewMessage
   const handleChange = (e) => {
     const value = e.target.value;
     setText(value);
-   
+
     if (value.trim() && Date.now() - lastTypingSent.current > 2000) {
       lastTypingSent.current = Date.now();
       sendTyping();
@@ -265,6 +271,17 @@ export default function ChatWindow({ room, user, onlineIds, onBack, onNewMessage
     ? "Online"
     : "Offline";
 
+  const handleDelete = async (message) => {
+    if (!window.confirm("Delete this message for everyone?")) return;
+    try {
+      await deleteMessage(message.id);
+      markDeleted(message.id);   // the broadcast does this too, which is harmless
+      setError("");
+    } catch {
+      setError("Could not delete the message.");
+    }
+  };
+
   const topStrip = loading
     ? "Loading messages..."
     : loadingOlder
@@ -277,7 +294,7 @@ export default function ChatWindow({ room, user, onlineIds, onBack, onNewMessage
 
   return (
     <div className="flex flex-col h-full">
-     
+
       <div className="p-4 flex items-center gap-3 border-b border-gray-700">
         <button onClick={onBack} className="md:hidden text-xl pr-1" aria-label="Back">←</button>
         <Avatar name={room.display_name || "?"} online={isRoomOnline(room, user.id, onlineIds)} />
@@ -324,6 +341,7 @@ export default function ChatWindow({ room, user, onlineIds, onBack, onNewMessage
                   message={m}
                   isMine={m.sender.id === user.id}
                   showSender={showSender}
+                  onDelete={handleDelete}
                 />
               </Fragment>
             );
@@ -340,7 +358,6 @@ export default function ChatWindow({ room, user, onlineIds, onBack, onNewMessage
         )}
       </div>
 
-      
       <div className="h-5 px-4 text-xs text-gray-400 italic">{typingText}</div>
       {error && <p className="px-4 text-red-400 text-sm">{error}</p>}
       <div className="p-3 border-t border-gray-700 flex items-end gap-2">

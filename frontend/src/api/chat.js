@@ -22,3 +22,5 @@ export const fetchRoom = (roomId) =>
 
 export const markRead = (roomId, lastReadId) =>
   api.post(`/chat/rooms/${roomId}/read/`, { last_read_id: lastReadId }).then((r) => r.data);
+
+export const deleteMessage = (messageId) => api.delete(`/chat/messages/${messageId}/`);

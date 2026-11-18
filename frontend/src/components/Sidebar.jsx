@@ -1,7 +1,22 @@
-import Avatar from "./Avatar";
+import { useState } from "react";
 import { isRoomOnline } from "../utils/rooms";
+import Avatar from "./Avatar";
 
-export default function Sidebar({ rooms, activeId, loading, user, onlineIds, onSelect, onNewChat, onLogout }) {
+function matches(room, q) {
+  if ((room.display_name || "").toLowerCase().includes(q)) return true;
+  if (room.members.some((m) => m.username.toLowerCase().includes(q))) return true;
+  const last = room.last_message;
+  return Boolean(last && !last.is_deleted && last.text.toLowerCase().includes(q));
+}
+
+export default function Sidebar({
+  rooms, activeId, loading, user, onlineIds, permission, muted,
+  onSelect, onNewChat, onLogout, onEnableNotifications, onToggleMute,
+}) {
+  const [query, setQuery] = useState("");
+  const q = query.trim().toLowerCase();
+  const visible = q ? rooms.filter((r) => matches(r, q)) : rooms;
+
   return (
     <div className="flex flex-col h-full">
       <div className="p-4 flex items-center justify-between border-b border-gray-700">
@@ -14,13 +29,49 @@ export default function Sidebar({ rooms, activeId, loading, user, onlineIds, onS
         </button>
       </div>
 
-      <div className="p-3">
+      <div className="p-3 space-y-2">
         <button
           onClick={onNewChat}
           className="w-full py-2 rounded bg-blue-600 hover:bg-blue-700 font-semibold"
         >
           + New chat
         </button>
+
+        <div className="relative">
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => e.key === "Escape" && setQuery("")}
+            placeholder="Search chats"
+            className="w-full p-2 pr-8 rounded bg-gray-800 text-sm outline-none focus:ring-2 focus:ring-blue-500"
+          />
+          {query && (
+            <button
+              onClick={() => setQuery("")}
+              aria-label="Clear search"
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white"
+            >
+              ×
+            </button>
+          )}
+        </div>
+
+        <div className="flex items-center justify-between text-xs text-gray-400">
+          <button onClick={onToggleMute} className="hover:text-white">
+            {muted ? "🔕 Sound off" : "🔔 Sound on"}
+          </button>
+          {permission === "default" && (
+            <button onClick={onEnableNotifications} className="text-blue-400 hover:text-blue-300">
+              Enable desktop alerts
+            </button>
+          )}
+          {permission === "granted" && <span>Desktop alerts on</span>}
+          {permission === "denied" && (
+            <span title="Allow notifications for this site in your browser settings">
+              Alerts blocked
+            </span>
+          )}
+        </div>
       </div>
 
       <div className="flex-1 overflow-y-auto">
@@ -30,12 +81,18 @@ export default function Sidebar({ rooms, activeId, loading, user, onlineIds, onS
           <p className="p-4 text-gray-400 text-sm">No chats yet. Start one with "New chat".</p>
         )}
 
-        {rooms.map((room) => {
+        {!loading && rooms.length > 0 && visible.length === 0 && (
+          <p className="p-4 text-gray-400 text-sm">No chats match "{query.trim()}".</p>
+        )}
+
+        {visible.map((room) => {
           const last = room.last_message;
           const unread = room.unread_count || 0;
-          const preview = last
-            ? `${last.sender.id === user.id ? "You: " : ""}${last.text}`
-            : "No messages yet";
+          const preview = !last
+            ? "No messages yet"
+            : last.is_deleted
+            ? "This message was deleted"
+            : `${last.sender.id === user.id ? "You: " : ""}${last.text}`;
 
           return (
             <button

@@ -5,6 +5,10 @@ import NewChatModal from "../components/NewChatModal";
 import Sidebar from "../components/Sidebar";
 import { useAuth } from "../context/AuthContext";
 import usePresence from "../hooks/usePresence";
+import {
+  askPermission, getPermission, isMuted, playPing,
+  setMuted as saveMuted, showNotification, unlockAudio,
+} from "../utils/notify";
 
 const lastActivity = (room) => room.last_message?.timestamp || room.created_at;
 const byRecent = (a, b) => new Date(lastActivity(b)) - new Date(lastActivity(a));
@@ -15,15 +19,27 @@ export default function Chat() {
   const [loading, setLoading] = useState(true);
   const [activeId, setActiveId] = useState(null);
   const [showModal, setShowModal] = useState(false);
+  const [permission, setPermission] = useState(getPermission);
+  const [muted, setMutedState] = useState(isMuted);
 
- 
   const activeIdRef = useRef(null);
   const roomsRef = useRef([]);
-  const fetchingRef = useRef(new Set());
+  const pendingRef = useRef(new Map());
   const snapshotRef = useRef(() => {});
 
   useEffect(() => { activeIdRef.current = activeId; }, [activeId]);
   useEffect(() => { roomsRef.current = rooms; }, [rooms]);
+
+  // Browsers only allow sound after a user gesture
+  useEffect(() => {
+    const unlock = () => unlockAudio();
+    window.addEventListener("pointerdown", unlock, { once: true });
+    window.addEventListener("keydown", unlock, { once: true });
+    return () => {
+      window.removeEventListener("pointerdown", unlock);
+      window.removeEventListener("keydown", unlock);
+    };
+  }, []);
 
   const loadRooms = useCallback(
     () =>
@@ -37,21 +53,45 @@ export default function Chat() {
     loadRooms().finally(() => setLoading(false));
   }, [loadRooms]);
 
+  // Resolves to the room, fetching it if we don't know it yet.
+  // Concurrent calls for the same room share one request.
+  const ensureRoom = useCallback((roomId) => {
+    const known = roomsRef.current.find((r) => r.id === roomId);
+    if (known) return Promise.resolve(known);
+    if (pendingRef.current.has(roomId)) return pendingRef.current.get(roomId);
 
-  const ensureRoom = useCallback(async (roomId) => {
-    if (roomsRef.current.some((r) => r.id === roomId)) return;
-    if (fetchingRef.current.has(roomId)) return;
-    fetchingRef.current.add(roomId);
-    try {
-      const room = await fetchRoom(roomId);   
-      setRooms((prev) =>
-        prev.some((r) => r.id === room.id) ? prev : [room, ...prev].sort(byRecent)
-      );
-      snapshotRef.current();                 
-    } catch {
-      
-    } finally {
-      fetchingRef.current.delete(roomId);
+    const promise = fetchRoom(roomId)
+      .then((room) => {
+        setRooms((prev) =>
+          prev.some((r) => r.id === room.id) ? prev : [room, ...prev].sort(byRecent)
+        );
+        snapshotRef.current();   // new room, possibly new contacts' presence
+        return room;
+      })
+      .catch(() => null)
+      .finally(() => pendingRef.current.delete(roomId));
+
+    pendingRef.current.set(roomId, promise);
+    return promise;
+  }, []);
+
+  // Sound and popup for a message from someone else
+  const announce = useCallback((msg, room) => {
+    if (isMuted()) return;
+
+    const looking = document.visibilityState === "visible" && document.hasFocus();
+    if (looking && activeIdRef.current === room.id) return;   // you're reading it right now
+
+    playPing();
+
+    if (!looking) {
+      const body = msg.text.length > 100 ? `${msg.text.slice(0, 100)}…` : msg.text;
+      showNotification({
+        title: room.is_group ? `${msg.sender.username} in ${room.display_name}` : msg.sender.username,
+        body,
+        tag: `room-${room.id}`,
+        onClick: () => setActiveId(room.id),
+      });
     }
   }, []);
 
@@ -63,13 +103,26 @@ export default function Chat() {
         setRooms((prev) =>
           prev.map((r) => (r.id === event.room_id ? { ...r, unread_count: event.unread_count } : r))
         );
+      } else if (event.type === "room_message_deleted") {
+        // Server is the source of truth for the new preview and unread count
+        fetchRoom(event.room_id)
+          .then((fresh) =>
+            setRooms((prev) => prev.map((r) => (r.id === fresh.id ? fresh : r)))
+          )
+          .catch(() => {});
       } else if (event.type === "room_message") {
         const msg = event.message;
-        if (!roomsRef.current.some((r) => r.id === msg.room)) {
-          ensureRoom(msg.room);
+        const fromMe = msg.sender.id === user.id;
+        const room = roomsRef.current.find((r) => r.id === msg.room);
+
+        if (!room) {
+          // Unknown room: its unread_count from the server already includes this message
+          ensureRoom(msg.room).then((fetched) => {
+            if (fetched && !fromMe) announce(msg, fetched);
+          });
           return;
         }
-        const fromMe = msg.sender.id === user.id;
+
         const watching =
           activeIdRef.current === msg.room && document.visibilityState === "visible";
 
@@ -82,23 +135,23 @@ export default function Chat() {
             ...prev.filter((r) => r.id !== msg.room),
           ];
         });
+
+        if (!fromMe) announce(msg, room);
       }
     },
-    [ensureRoom, user.id]
+    [ensureRoom, announce, user.id]
   );
 
   const { onlineIds, requestSnapshot, status } = usePresence(handleUserEvent);
 
   useEffect(() => { snapshotRef.current = requestSnapshot; }, [requestSnapshot]);
 
-  
   const prevStatus = useRef(status);
   useEffect(() => {
     if (status === "open" && prevStatus.current === "reconnecting") loadRooms();
     prevStatus.current = status;
   }, [status, loadRooms]);
 
-  
   const handleNewMessage = useCallback((roomId, message) => {
     setRooms((prev) => {
       const target = prev.find((r) => r.id === roomId);
@@ -120,6 +173,14 @@ export default function Chat() {
     requestSnapshot();
   };
 
+  const enableNotifications = () => askPermission().then(setPermission);
+
+  const toggleMute = () => {
+    const next = !muted;
+    saveMuted(next);
+    setMutedState(next);
+  };
+
   const totalUnread = rooms.reduce((n, r) => n + (r.unread_count || 0), 0);
   useEffect(() => {
     document.title = totalUnread > 0 ? `(${totalUnread}) Chat` : "Chat";
@@ -138,9 +199,13 @@ export default function Chat() {
           activeId={activeId}
           user={user}
           onlineIds={onlineIds}
+          permission={permission}
+          muted={muted}
           onSelect={setActiveId}
           onNewChat={() => setShowModal(true)}
           onLogout={logout}
+          onEnableNotifications={enableNotifications}
+          onToggleMute={toggleMute}
         />
       </aside>
 
