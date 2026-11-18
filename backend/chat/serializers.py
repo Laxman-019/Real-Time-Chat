@@ -8,11 +8,21 @@ from .services import unread_count_for
 
 class MessageSerializer(serializers.ModelSerializer):
     sender = UserSerializer(read_only=True)
+    is_deleted = serializers.SerializerMethodField()
 
     class Meta:
         model = Message
-        fields = ("id", "room", "sender", "text", "timestamp")
+        fields = ("id", "room", "sender", "text", "timestamp", "is_deleted")
         read_only_fields = ("id", "sender", "timestamp")
+
+    def get_is_deleted(self, obj):
+        return obj.deleted_at is not None
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        if instance.deleted_at is not None:
+            data["text"] = ""  
+        return data
 
 
 class RoomSerializer(serializers.ModelSerializer):
@@ -29,7 +39,6 @@ class RoomSerializer(serializers.ModelSerializer):
         )
 
     def get_display_name(self, obj):
-        
         if obj.is_group:
             return obj.name
         request = self.context.get("request")
@@ -40,11 +49,16 @@ class RoomSerializer(serializers.ModelSerializer):
         return obj.name or "Private chat"
 
     def get_last_message(self, obj):
-        msg = obj.messages.order_by("-timestamp").first()
+        msg = (
+            obj.messages
+            .filter(deleted_at__isnull=True)   
+            .order_by("-timestamp")
+            .first()
+        )
         return MessageSerializer(msg).data if msg else None
 
     def get_unread_count(self, obj):
-        annotated = getattr(obj, "unread_count", None)  
+        annotated = getattr(obj, "unread_count", None)
         if annotated is not None:
             return annotated
         request = self.context.get("request")

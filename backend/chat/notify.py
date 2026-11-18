@@ -6,17 +6,29 @@ from channels.layers import get_channel_layer
 logger = logging.getLogger(__name__)
 
 
-def _send(user_id, event):
+def _send_group(group, event):
     try:
-        async_to_sync(get_channel_layer().group_send)(f"user_{user_id}", event)
+        async_to_sync(get_channel_layer().group_send)(group, event)
     except Exception:
-        logger.exception("Could not notify user %s", user_id)
+        logger.exception("Could not send %s to %s", event.get("type"), group)
 
 
 def notify_room_created(room, creator):
     for user_id in room.members.exclude(id=creator.id).values_list("id", flat=True):
-        _send(user_id, {"type": "room.created", "room_id": room.id})
+        _send_group(f"user_{user_id}", {"type": "room.created", "room_id": room.id})
 
 
 def notify_room_read(user, room_id, unread_count):
-    _send(user.id, {"type": "room.read", "room_id": room_id, "unread_count": unread_count})
+    _send_group(
+        f"user_{user.id}",
+        {"type": "room.read", "room_id": room_id, "unread_count": unread_count},
+    )
+
+
+def notify_message_deleted(message):
+    payload = {"room": message.room_id, "message_id": message.id}
+    # People who currently have this room open
+    _send_group(f"chat_{message.room_id}", {"type": "message.deleted", **payload})
+    # Every member's sidebar (preview and unread badge)
+    for user_id in message.room.members.values_list("id", flat=True):
+        _send_group(f"user_{user_id}", {"type": "room.message_deleted", **payload})

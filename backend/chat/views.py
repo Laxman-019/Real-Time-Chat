@@ -2,13 +2,14 @@ from django.contrib.auth.models import User
 from django.db.models import Count, IntegerField, Max, OuterRef, Subquery
 from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from rest_framework import generics, status
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .models import Message, Room, RoomRead
-from .notify import notify_room_created, notify_room_read
+from .notify import notify_message_deleted, notify_room_created, notify_room_read
 from .serializers import CreateGroupSerializer, MessageSerializer, RoomSerializer
 from .services import unread_count_for
 
@@ -20,7 +21,11 @@ def my_rooms(user):
     ).values("last_read_id")[:1]
 
     unread = (
-        Message.objects.filter(room=OuterRef("pk"), id__gt=OuterRef("last_read"))
+        Message.objects.filter(
+            room=OuterRef("pk"),
+            id__gt=OuterRef("last_read"),
+            deleted_at__isnull=True,  
+        )
         .exclude(sender=user)
         .order_by()
         .values("room")
@@ -128,3 +133,22 @@ class MarkReadView(APIView):
         unread = unread_count_for(room, request.user)
         notify_room_read(request.user, room.id, unread)   # sync my other tabs
         return Response({"room_id": room.id, "unread_count": unread})
+
+
+class MessageDeleteView(APIView):
+    def delete(self, request, pk):
+        
+        message = get_object_or_404(
+            Message.objects.filter(room__members=request.user).select_related("room"),
+            pk=pk,
+        )
+        if message.sender_id != request.user.id:
+            return Response({"detail": "You can only delete your own messages."}, status=403)
+
+        if message.deleted_at is None:  
+            message.deleted_at = timezone.now()
+            message.text = ""
+            message.save(update_fields=["deleted_at", "text"])
+            notify_message_deleted(message)
+
+        return Response(status=204)
