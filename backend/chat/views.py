@@ -9,7 +9,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .models import Message, Room, RoomRead
-from .notify import notify_message_deleted, notify_room_created, notify_room_read
+from .notify import notify_message_deleted, notify_room_created, notify_room_read, notify_message_edited
 from .serializers import CreateGroupSerializer, MessageSerializer, RoomSerializer
 from .services import unread_count_for
 
@@ -152,3 +152,28 @@ class MessageDeleteView(APIView):
             notify_message_deleted(message)
 
         return Response(status=204)
+    
+    def patch(self, request, pk):
+        message = get_object_or_404(
+            Message.objects.filter(room__members=request.user).select_related("room"),
+            pk=pk,
+        )
+        if message.sender_id != request.user.id:
+            return Response({"detail": "You can only edit your own messages."}, status=403)
+        if message.deleted_at is not None:
+            return Response({"detail": "Deleted messages can't be edited."}, status=400)
+
+        text = request.data.get("text")
+        text = text.strip() if isinstance(text, str) else ""
+        if not text:
+            return Response({"detail": "Message cannot be empty."}, status=400)
+        if len(text) > 2000:
+            return Response({"detail": "Message too long (max 2000 characters)."}, status=400)
+
+        if text != message.text:
+            message.text = text
+            message.edited_at = timezone.now()
+            message.save(update_fields=["text", "edited_at"])
+            notify_message_edited(message)
+
+        return Response(MessageSerializer(message).data)

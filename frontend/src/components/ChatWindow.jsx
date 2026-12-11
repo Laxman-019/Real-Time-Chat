@@ -1,7 +1,7 @@
 import {
   Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState,
 } from "react";
-import { deleteMessage, fetchMessages, markRead } from "../api/chat";
+import { deleteMessage, editMessage, fetchMessages, markRead } from "../api/chat";
 import useChatSocket from "../hooks/useChatSocket";
 import { dayKey, dayLabel } from "../utils/dates";
 import Avatar from "./Avatar";
@@ -90,6 +90,8 @@ export default function ChatWindow({ room, user, onlineIds, onBack, onNewMessage
         markTyping(event.user);
       } else if (event.type === "message_deleted") {
         markDeleted(event.message_id);
+      } else if (event.type === "message_edited") {
+        addMessages([event.message]); // merges by id, so it replaces the old version
       } else if (event.type === "error") {
         setError(event.detail);
       }
@@ -282,6 +284,18 @@ export default function ChatWindow({ room, user, onlineIds, onBack, onNewMessage
     }
   };
 
+  const handleEdit = async (message, newText) => {
+    try {
+      const updated = await editMessage(message.id, newText);
+      addMessages([updated]);
+      setError("");
+      return true;
+    } catch (err) {
+      setError(err.response?.data?.detail || "Could not edit the message.");
+      return false;
+    }
+  };
+
   const topStrip = loading
     ? "Loading messages..."
     : loadingOlder
@@ -342,6 +356,7 @@ export default function ChatWindow({ room, user, onlineIds, onBack, onNewMessage
                   isMine={m.sender.id === user.id}
                   showSender={showSender}
                   onDelete={handleDelete}
+                  onEdit={handleEdit}
                 />
               </Fragment>
             );

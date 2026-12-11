@@ -32,6 +32,12 @@ class ChatConsumer(AsyncWebsocketConsumer):
 
         await self.channel_layer.group_add(self.group_name, self.channel_name)
         await self.accept()
+        
+    async def message_edited(self, event):
+        await self.send(text_data=json.dumps({
+            "type": "message_edited",
+            "message": event["message"],
+        }))
 
     async def disconnect(self, close_code):
         if hasattr(self, "group_name"):
@@ -120,6 +126,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
             },
             "text": msg.text,
             "timestamp": msg.timestamp.isoformat(),
+            "edited_at": None,
             "is_deleted": False,
         }
         return message, member_ids

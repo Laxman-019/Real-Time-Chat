@@ -150,6 +150,50 @@ class ChatAPITests(APITestCase):
         self.client.force_authenticate(self.b)
         self.assertEqual(self.client.get("/api/chat/rooms/").data[0]["unread_count"], 1)
         
+    def test_pagination_has_no_overlap(self):
+        room = Room.objects.create(is_group=False)
+        room.members.add(self.a, self.b)
+        Message.objects.bulk_create(
+            [Message(room=room, sender=self.a, text=f"m{i}") for i in range(45)]
+        )
+        self.client.force_authenticate(self.a)
+        p1 = self.client.get(f"/api/chat/rooms/{room.id}/messages/?page=1").data
+        p2 = self.client.get(f"/api/chat/rooms/{room.id}/messages/?page=2").data
+        ids1 = {m["id"] for m in p1["results"]}
+        ids2 = {m["id"] for m in p2["results"]}
+        self.assertEqual(len(ids1), 30)
+        self.assertEqual(len(ids2), 15)
+        self.assertTrue(ids1.isdisjoint(ids2))
+        self.assertIsNone(p2["next"])
+        
+        
+    def test_sender_can_edit_message(self):
+        room = self._room_with(self.a, self.b)
+        msg = Message.objects.create(room=room, sender=self.a, text="helo")
+        self.client.force_authenticate(self.a)
+        res = self.client.patch(f"/api/chat/messages/{msg.id}/", {"text": "hello"}, format="json")
+        self.assertEqual(res.status_code, 200)
+        msg.refresh_from_db()
+        self.assertEqual(msg.text, "hello")
+        self.assertIsNotNone(msg.edited_at)
+
+    def test_other_member_cannot_edit(self):
+        room = self._room_with(self.a, self.b)
+        msg = Message.objects.create(room=room, sender=self.a, text="mine")
+        self.client.force_authenticate(self.b)
+        res = self.client.patch(f"/api/chat/messages/{msg.id}/", {"text": "hacked"}, format="json")
+        self.assertEqual(res.status_code, 403)
+        msg.refresh_from_db()
+        self.assertEqual(msg.text, "mine")
+
+    def test_cannot_edit_deleted_or_empty(self):
+        room = self._room_with(self.a, self.b)
+        msg = Message.objects.create(room=room, sender=self.a, text="x")
+        self.client.force_authenticate(self.a)
+        url = f"/api/chat/messages/{msg.id}/"
+        self.assertEqual(self.client.patch(url, {"text": "  "}, format="json").status_code, 400)
+        self.client.delete(url)
+        self.assertEqual(self.client.patch(url, {"text": "new"}, format="json").status_code, 400)
         
 class ChatConsumerTests(TransactionTestCase):
     def setUp(self):
@@ -390,3 +434,5 @@ class PresenceTests(TransactionTestCase):
             {"type": "room_read", "room_id": self.room.id, "unread_count": 0},
         )
         await tab.disconnect()
+        
+        

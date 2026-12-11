@@ -1,5 +1,10 @@
 import logging
 
+
+import json
+from rest_framework.renderers import JSONRenderer
+from .serializers import MessageSerializer
+
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
 
@@ -32,3 +37,11 @@ def notify_message_deleted(message):
     # Every member's sidebar (preview and unread badge)
     for user_id in message.room.members.values_list("id", flat=True):
         _send_group(f"user_{user_id}", {"type": "room.message_deleted", **payload})
+        
+
+def notify_message_edited(message):
+    # JSON round-trip so the channel layer only gets plain dict/str/None values
+    data = json.loads(JSONRenderer().render(MessageSerializer(message).data))
+    _send_group(f"chat_{message.room_id}", {"type": "message.edited", "message": data})
+    for user_id in message.room.members.values_list("id", flat=True):
+        _send_group(f"user_{user_id}", {"type": "room.message_edited", "message": data})
