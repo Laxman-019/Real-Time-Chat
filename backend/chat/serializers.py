@@ -12,8 +12,8 @@ class MessageSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Message
-        fields = ("id", "room", "sender", "text", "timestamp", "is_deleted")
-        read_only_fields = ("id", "sender", "timestamp")
+        fields = ("id", "room", "sender", "text", "timestamp", "edited_at", "is_deleted")
+        read_only_fields = ("id", "sender", "timestamp", "edited_at")
 
     def get_is_deleted(self, obj):
         return obj.deleted_at is not None

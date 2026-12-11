@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getValidAccessToken } from "../api/axios";
 
-const WS_BASE = "ws://127.0.0.1:8000/ws";
+const WS_BASE = import.meta.env.VITE_WS_URL ?? "ws://127.0.0.1:8000/ws";
 const MAX_RETRIES = 8;
 
 // path examples: "chat/1/" or "user/". Pass null to stay disconnected.

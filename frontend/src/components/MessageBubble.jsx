@@ -1,21 +1,66 @@
-export default function MessageBubble({ message, isMine, showSender, onDelete }) {
+import { useState } from "react";
+
+export default function MessageBubble({ message, isMine, showSender, onDelete, onEdit }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [saving, setSaving] = useState(false);
+
   const time = new Date(message.timestamp).toLocaleTimeString([], {
     hour: "2-digit",
     minute: "2-digit",
   });
   const deleted = message.is_deleted;
+  const canAct = isMine && !deleted;
+
+  const startEdit = () => {
+    setDraft(message.text);
+    setEditing(true);
+  };
+
+  const save = async () => {
+    const trimmed = draft.trim();
+    if (!trimmed || trimmed === message.text) {
+      setEditing(false);
+      return;
+    }
+    setSaving(true);
+    const ok = await onEdit(message, trimmed);
+    setSaving(false);
+    if (ok) setEditing(false);
+  };
+
+  const handleKeyDown = (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      save();
+    } else if (e.key === "Escape") {
+      setEditing(false);
+    }
+  };
+
+  const actionBtn =
+    "text-sm text-gray-500 hover:text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-60";
 
   return (
     <div className={`group flex items-center gap-2 ${isMine ? "justify-end" : "justify-start"}`}>
-      {isMine && !deleted && onDelete && (
-        <button
-          onClick={() => onDelete(message)}
-          aria-label="Delete message"
-          title="Delete for everyone"
-          className="text-sm text-gray-500 hover:text-red-400 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-60"
-        >
-          🗑
-        </button>
+      {canAct && !editing && (
+        <>
+          {onEdit && (
+            <button onClick={startEdit} aria-label="Edit message" title="Edit" className={actionBtn}>
+              ✎
+            </button>
+          )}
+          {onDelete && (
+            <button
+              onClick={() => onDelete(message)}
+              aria-label="Delete message"
+              title="Delete for everyone"
+              className={`${actionBtn} hover:!text-red-400`}
+            >
+              🗑
+            </button>
+          )}
+        </>
       )}
 
       <div
@@ -30,10 +75,41 @@ export default function MessageBubble({ message, isMine, showSender, onDelete })
         {showSender && !isMine && (
           <p className="text-xs font-semibold text-blue-300 mb-0.5">{message.sender.username}</p>
         )}
-        <p className="whitespace-pre-wrap break-words">
-          {deleted ? "This message was deleted" : message.text}
+
+        {editing ? (
+          <div className="space-y-2">
+            <textarea
+              autoFocus
+              rows={2}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={handleKeyDown}
+              maxLength={2000}
+              className="w-full p-2 rounded bg-blue-800 text-white outline-none resize-none"
+            />
+            <div className="flex justify-end gap-2 text-xs">
+              <button onClick={() => setEditing(false)} className="text-gray-200 hover:text-white">
+                Cancel
+              </button>
+              <button
+                onClick={save}
+                disabled={saving || !draft.trim()}
+                className="px-2 py-1 rounded bg-white/20 hover:bg-white/30 disabled:opacity-50"
+              >
+                {saving ? "Saving..." : "Save"}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <p className="whitespace-pre-wrap break-words">
+            {deleted ? "This message was deleted" : message.text}
+          </p>
+        )}
+
+        <p className="text-[10px] text-gray-300/70 text-right mt-1">
+          {message.edited_at && !deleted && "edited · "}
+          {time}
         </p>
-        <p className="text-[10px] text-gray-300/70 text-right mt-1">{time}</p>
       </div>
     </div>
   );

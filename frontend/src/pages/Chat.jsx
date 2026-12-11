@@ -110,6 +110,11 @@ export default function Chat() {
             setRooms((prev) => prev.map((r) => (r.id === fresh.id ? fresh : r)))
           )
           .catch(() => {});
+      } else if (event.type === "room_message_edited") {
+        const edited = event.message;
+        setRooms((prev) =>
+          prev.map((r) => (r.last_message?.id === edited.id ? { ...r, last_message: edited } : r))
+        );
       } else if (event.type === "room_message") {
         const msg = event.message;
         const fromMe = msg.sender.id === user.id;
