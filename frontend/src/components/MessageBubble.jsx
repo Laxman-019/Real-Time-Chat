@@ -1,6 +1,8 @@
 import { useState } from "react";
 
-export default function MessageBubble({ message, isMine, showSender, onDelete, onEdit }) {
+export default function MessageBubble({
+  message, isMine, showSender, onDelete, onEdit, seenBy, showSeenLabel,
+}) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const [saving, setSaving] = useState(false);
@@ -109,7 +111,20 @@ export default function MessageBubble({ message, isMine, showSender, onDelete, o
         <p className="text-[10px] text-gray-300/70 text-right mt-1">
           {message.edited_at && !deleted && "edited · "}
           {time}
+          {isMine && !deleted && seenBy && (
+            <span
+              title={seenBy.length ? `Seen by ${seenBy.join(", ")}` : "Sent"}
+              className={seenBy.length ? "ml-1 text-sky-200" : "ml-1"}
+            >
+              {seenBy.length ? "✓✓" : "✓"}
+            </span>
+          )}
         </p>
+        {showSeenLabel && seenBy && seenBy.length > 0 && (
+          <p className="text-[10px] text-sky-200 text-right">
+            Seen by {seenBy.length <= 2 ? seenBy.join(", ") : `${seenBy.length} people`}
+          </p>
+        )}
       </div>
     </div>
   );

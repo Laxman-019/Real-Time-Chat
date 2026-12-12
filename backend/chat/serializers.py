@@ -30,12 +30,14 @@ class RoomSerializer(serializers.ModelSerializer):
     display_name = serializers.SerializerMethodField()
     last_message = serializers.SerializerMethodField()
     unread_count = serializers.SerializerMethodField()
+    read_state = serializers.SerializerMethodField()
 
     class Meta:
         model = Room
         fields = (
             "id", "name", "is_group", "members",
-            "display_name", "last_message", "unread_count", "created_at",
+            "display_name", "last_message", "unread_count",
+            "read_state", "created_at",
         )
 
     def get_display_name(self, obj):
@@ -63,6 +65,9 @@ class RoomSerializer(serializers.ModelSerializer):
             return annotated
         request = self.context.get("request")
         return unread_count_for(obj, request.user) if request else 0
+    
+    def get_read_state(self, obj):
+        return {str(r.user_id): r.last_read_id for r in obj.reads.all()}
 
 
 class CreateGroupSerializer(serializers.Serializer):
@@ -76,3 +81,5 @@ class CreateGroupSerializer(serializers.Serializer):
         if User.objects.filter(id__in=ids).count() != len(ids):
             raise serializers.ValidationError("One or more users do not exist.")
         return list(ids)
+    
+
