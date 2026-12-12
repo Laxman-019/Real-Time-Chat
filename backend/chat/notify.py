@@ -45,3 +45,14 @@ def notify_message_edited(message):
     _send_group(f"chat_{message.room_id}", {"type": "message.edited", "message": data})
     for user_id in message.room.members.values_list("id", flat=True):
         _send_group(f"user_{user_id}", {"type": "room.message_edited", "message": data})
+        
+def notify_read_receipt(user, room_id, last_read_id):
+    _send_group(
+        f"chat_{room_id}",
+        {
+            "type": "read.receipt",
+            "room": room_id,
+            "user_id": user.id,
+            "last_read_id": last_read_id,
+        },
+    )

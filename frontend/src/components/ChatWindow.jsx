@@ -1,7 +1,7 @@
 import {
   Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState,
 } from "react";
-import { deleteMessage, editMessage, fetchMessages, markRead } from "../api/chat";
+import { deleteMessage, editMessage, fetchMessages, fetchRoom, markRead } from "../api/chat";
 import useChatSocket from "../hooks/useChatSocket";
 import { dayKey, dayLabel } from "../utils/dates";
 import Avatar from "./Avatar";
@@ -21,6 +21,7 @@ export default function ChatWindow({ room, user, onlineIds, onBack, onNewMessage
   const [unseen, setUnseen] = useState(0);
   const [typing, setTyping] = useState({});
   const [atBottom, setAtBottom] = useState(true);
+  const [reads, setReads] = useState(() => room.read_state || {});
   const lastMarkedRef = useRef(0);
   const typingTimers = useRef({});
   const lastTypingSent = useRef(0);
@@ -73,6 +74,17 @@ export default function ChatWindow({ room, user, onlineIds, onBack, onNewMessage
     );
   }, []);
 
+  const loadReads = useCallback(() => {
+    return fetchRoom(room.id)
+      .then((fresh) => setReads(fresh.read_state || {}))
+      .catch(() => {});
+  }, [room.id]);
+
+  // The room object in the sidebar can be stale, so get fresh read positions
+  useEffect(() => {
+    loadReads();
+  }, [loadReads]);
+
   // Live events
   const handleEvent = useCallback(
     (event) => {
@@ -92,6 +104,13 @@ export default function ChatWindow({ room, user, onlineIds, onBack, onNewMessage
         markDeleted(event.message_id);
       } else if (event.type === "message_edited") {
         addMessages([event.message]); // merges by id, so it replaces the old version
+      } else if (event.type === "read_receipt") {
+        setReads((prev) => {
+          const current = prev[event.user_id] || 0;
+          return event.last_read_id > current
+            ? { ...prev, [event.user_id]: event.last_read_id }
+            : prev;
+        });
       } else if (event.type === "error") {
         setError(event.detail);
       }
@@ -168,6 +187,7 @@ export default function ChatWindow({ room, user, onlineIds, onBack, onNewMessage
 
     if (status === "open" && hadDisconnectRef.current) {
       hadDisconnectRef.current = false;
+      loadReads();
       fetchMessages(room.id, 1)
         .then((data) => {
           if (nearBottomRef.current) scrollActionRef.current = "bottom";
@@ -175,7 +195,7 @@ export default function ChatWindow({ room, user, onlineIds, onBack, onNewMessage
         })
         .catch(() => {});
     }
-  }, [status, room.id, addMessages]);
+  }, [status, room.id, addMessages, loadReads]);
 
   const handleScroll = () => {
     const el = listRef.current;
@@ -306,6 +326,20 @@ export default function ChatWindow({ room, user, onlineIds, onBack, onNewMessage
       : ""
     : "";
 
+  const otherMembers = room.members.filter((m) => m.id !== user.id);
+  const seenByFor = (messageId) =>
+    otherMembers
+      .filter((m) => (reads[m.id] || 0) >= messageId)
+      .map((m) => m.username);
+
+  let lastMineId = 0;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i].sender.id === user.id && !messages[i].is_deleted) {
+      lastMineId = messages[i].id;
+      break;
+    }
+  }
+
   return (
     <div className="flex flex-col h-full">
 
@@ -355,6 +389,8 @@ export default function ChatWindow({ room, user, onlineIds, onBack, onNewMessage
                   message={m}
                   isMine={m.sender.id === user.id}
                   showSender={showSender}
+                  seenBy={m.sender.id === user.id && !m.is_deleted ? seenByFor(m.id) : null}
+                  showSeenLabel={room.is_group && m.id === lastMineId}
                   onDelete={handleDelete}
                   onEdit={handleEdit}
                 />

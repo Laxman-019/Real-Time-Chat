@@ -9,7 +9,10 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .models import Message, Room, RoomRead
-from .notify import notify_message_deleted, notify_room_created, notify_room_read, notify_message_edited
+from .notify import (
+    notify_message_deleted, notify_message_edited,
+    notify_read_receipt, notify_room_created, notify_room_read,
+)
 from .serializers import CreateGroupSerializer, MessageSerializer, RoomSerializer
 from .services import unread_count_for
 
@@ -24,7 +27,7 @@ def my_rooms(user):
         Message.objects.filter(
             room=OuterRef("pk"),
             id__gt=OuterRef("last_read"),
-            deleted_at__isnull=True,  
+            deleted_at__isnull=True,
         )
         .exclude(sender=user)
         .order_by()
@@ -37,7 +40,7 @@ def my_rooms(user):
         Room.objects.filter(members=user)
         .annotate(last_read=Coalesce(Subquery(last_read), 0, output_field=IntegerField()))
         .annotate(unread_count=Coalesce(Subquery(unread), 0, output_field=IntegerField()))
-        .prefetch_related("members")
+        .prefetch_related("members", "reads")
     )
 
 
@@ -128,16 +131,20 @@ class MarkReadView(APIView):
 
         obj, _ = RoomRead.objects.get_or_create(user=request.user, room=room)
         # Only ever move forward, so a late/out-of-order request can't un-read anything
-        RoomRead.objects.filter(pk=obj.pk, last_read_id__lt=target).update(last_read_id=target)
+        moved = RoomRead.objects.filter(pk=obj.pk, last_read_id__lt=target).update(
+            last_read_id=target
+        )
 
         unread = unread_count_for(room, request.user)
         notify_room_read(request.user, room.id, unread)   # sync my other tabs
+        if moved:
+            notify_read_receipt(request.user, room.id, target)   # tell the room
         return Response({"room_id": room.id, "unread_count": unread})
 
 
 class MessageDeleteView(APIView):
     def delete(self, request, pk):
-        
+
         message = get_object_or_404(
             Message.objects.filter(room__members=request.user).select_related("room"),
             pk=pk,
@@ -145,14 +152,14 @@ class MessageDeleteView(APIView):
         if message.sender_id != request.user.id:
             return Response({"detail": "You can only delete your own messages."}, status=403)
 
-        if message.deleted_at is None:  
+        if message.deleted_at is None:
             message.deleted_at = timezone.now()
             message.text = ""
             message.save(update_fields=["deleted_at", "text"])
             notify_message_deleted(message)
 
         return Response(status=204)
-    
+
     def patch(self, request, pk):
         message = get_object_or_404(
             Message.objects.filter(room__members=request.user).select_related("room"),

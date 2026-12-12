@@ -103,6 +103,15 @@ class ChatConsumer(AsyncWebsocketConsumer):
             "message_id": event["message_id"],
         }))
 
+
+    async def read_receipt(self, event):
+        await self.send(text_data=json.dumps({
+            "type": "read_receipt",
+            "room": event["room"],
+            "user_id": event["user_id"],
+            "last_read_id": event["last_read_id"],
+        }))
+        
     async def send_error(self, detail):
         await self.send(text_data=json.dumps({"type": "error", "detail": detail}))
 

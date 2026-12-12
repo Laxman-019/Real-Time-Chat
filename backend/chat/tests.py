@@ -195,6 +195,17 @@ class ChatAPITests(APITestCase):
         self.client.delete(url)
         self.assertEqual(self.client.patch(url, {"text": "new"}, format="json").status_code, 400)
         
+    def test_room_exposes_read_state(self):
+        room = self._room_with(self.a, self.b)
+        m1 = Message.objects.create(room=room, sender=self.a, text="1")
+
+        self.client.force_authenticate(self.b)
+        self.client.post(f"/api/chat/rooms/{room.id}/read/", {"last_read_id": m1.id}, format="json")
+
+        self.client.force_authenticate(self.a)
+        data = self.client.get(f"/api/chat/rooms/{room.id}/").data
+        self.assertEqual(data["read_state"][str(self.b.id)], m1.id)
+        
 class ChatConsumerTests(TransactionTestCase):
     def setUp(self):
         self.a = User.objects.create_user("a", password="Test@12345")
@@ -296,6 +307,35 @@ class ChatConsumerTests(TransactionTestCase):
         )
         await chat_b.disconnect()
         await user_b.disconnect()
+        
+    async def test_read_receipt_is_broadcast_to_room(self):
+        msg = await database_sync_to_async(Message.objects.create)(
+            room=self.room, sender=self.a, text="hi"
+        )
+        chat_a = WebsocketCommunicator(application, self.url(self.a))
+        await chat_a.connect()
+
+        def read_as_b():
+            client = APIClient()
+            client.force_authenticate(self.b)
+            return client.post(
+                f"/api/chat/rooms/{self.room.id}/read/",
+                {"last_read_id": msg.id},
+                format="json",
+            )
+
+        res = await sync_to_async(read_as_b)()
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(
+            await chat_a.receive_json_from(),
+            {
+                "type": "read_receipt",
+                "room": self.room.id,
+                "user_id": self.b.id,
+                "last_read_id": msg.id,
+            },
+        )
+        await chat_a.disconnect()
         
 
 def test_pagination_has_no_overlap(self):
