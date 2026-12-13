@@ -88,11 +88,17 @@ export default function Sidebar({
         {visible.map((room) => {
           const last = room.last_message;
           const unread = room.unread_count || 0;
+          const lastBody = last
+            ? last.text ||
+              (last.attachment_type?.startsWith("image/")
+                ? "📷 Photo"
+                : `📎 ${last.attachment_name || "File"}`)
+            : "";
           const preview = !last
             ? "No messages yet"
             : last.is_deleted
             ? "This message was deleted"
-            : `${last.sender.id === user.id ? "You: " : ""}${last.text}`;
+            : `${last.sender.id === user.id ? "You: " : ""}${lastBody}`;
 
           return (
             <button

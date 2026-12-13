@@ -9,19 +9,31 @@ from .services import unread_count_for
 class MessageSerializer(serializers.ModelSerializer):
     sender = UserSerializer(read_only=True)
     is_deleted = serializers.SerializerMethodField()
+    attachment_url = serializers.SerializerMethodField()
 
     class Meta:
         model = Message
-        fields = ("id", "room", "sender", "text", "timestamp", "edited_at", "is_deleted")
-        read_only_fields = ("id", "sender", "timestamp", "edited_at")
+        fields = (
+            "id", "room", "sender", "text", "timestamp", "edited_at", "is_deleted",
+            "attachment_url", "attachment_name", "attachment_type", "attachment_size",
+        )
+        read_only_fields = fields
 
     def get_is_deleted(self, obj):
         return obj.deleted_at is not None
 
+    def get_attachment_url(self, obj):
+        if obj.deleted_at is not None or not obj.attachment:
+            return None
+        return obj.attachment.url  
+
     def to_representation(self, instance):
         data = super().to_representation(instance)
         if instance.deleted_at is not None:
-            data["text"] = ""  
+            data["text"] = ""
+            data["attachment_name"] = ""
+            data["attachment_type"] = ""
+            data["attachment_size"] = None
         return data
 
 

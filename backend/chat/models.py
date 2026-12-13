@@ -1,6 +1,15 @@
 from django.conf import settings
 from django.db import models
 
+import os
+import uuid
+
+from django.utils import timezone
+
+
+def attachment_path(instance, filename):
+    ext = os.path.splitext(filename)[1].lower()
+    return f"chat/{timezone.now():%Y/%m}/{uuid.uuid4().hex}{ext}"
 
 class Room(models.Model):
     name = models.CharField(max_length=100, blank=True) 
@@ -33,6 +42,10 @@ class Message(models.Model):
     timestamp = models.DateTimeField(auto_now_add=True)
     deleted_at = models.DateTimeField(null=True, blank=True)
     edited_at = models.DateTimeField(null=True, blank=True)
+    attachment = models.FileField(upload_to=attachment_path, null=True, blank=True)
+    attachment_name = models.CharField(max_length=255, blank=True)
+    attachment_type = models.CharField(max_length=100, blank=True)
+    attachment_size = models.PositiveIntegerField(null=True, blank=True)
 
     class Meta:
         ordering = ["timestamp"]

@@ -27,3 +27,16 @@ export const deleteMessage = (messageId) => api.delete(`/chat/messages/${message
 
 export const editMessage = (messageId, text) =>
   api.patch(`/chat/messages/${messageId}/`, { text }).then((r) => r.data);
+
+export const uploadAttachment = (roomId, file, text = "", onProgress) => {
+  const form = new FormData();
+  form.append("file", file);
+  if (text) form.append("text", text);
+  return api
+    .post(`/chat/rooms/${roomId}/upload/`, form, {
+      onUploadProgress: (e) => {
+        if (e.total) onProgress?.(Math.round((e.loaded * 100) / e.total));
+      },
+    })
+    .then((r) => r.data);
+};

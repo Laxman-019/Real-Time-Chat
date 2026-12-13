@@ -137,6 +137,10 @@ class ChatConsumer(AsyncWebsocketConsumer):
             "timestamp": msg.timestamp.isoformat(),
             "edited_at": None,
             "is_deleted": False,
+            "attachment_url": None,
+            "attachment_name": "",
+            "attachment_type": "",
+            "attachment_size": None,
         }
         return message, member_ids
 
