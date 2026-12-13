@@ -85,7 +85,10 @@ export default function Chat() {
     playPing();
 
     if (!looking) {
-      const body = msg.text.length > 100 ? `${msg.text.slice(0, 100)}…` : msg.text;
+      const text =
+        msg.text ||
+        (msg.attachment_type?.startsWith("image/") ? "📷 Photo" : "📎 Attachment");
+      const body = text.length > 100 ? `${text.slice(0, 100)}…` : text;
       showNotification({
         title: room.is_group ? `${msg.sender.username} in ${room.display_name}` : msg.sender.username,
         body,

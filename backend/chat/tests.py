@@ -1,4 +1,9 @@
+import os
+import shutil
+import tempfile
+
 from django.contrib.auth.models import User
+from django.core.files.uploadedfile import SimpleUploadedFile
 from rest_framework.test import APIClient, APITestCase
 
 from .models import Message, Room
@@ -474,5 +479,69 @@ class PresenceTests(TransactionTestCase):
             {"type": "room_read", "room_id": self.room.id, "unread_count": 0},
         )
         await tab.disconnect()
-        
-        
+
+
+TEST_MEDIA = tempfile.mkdtemp()
+PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 64
+
+
+@override_settings(MEDIA_ROOT=TEST_MEDIA)
+class UploadTests(APITestCase):
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(TEST_MEDIA, ignore_errors=True)
+        super().tearDownClass()
+
+    def setUp(self):
+        self.a = User.objects.create_user("a", password="Test@12345")
+        self.b = User.objects.create_user("b", password="Test@12345")
+        self.c = User.objects.create_user("c", password="Test@12345")
+        self.room = Room.objects.create(is_group=False)
+        self.room.members.add(self.a, self.b)
+        self.url = f"/api/chat/rooms/{self.room.id}/upload/"
+        self.client.force_authenticate(self.a)
+
+    def test_upload_image_with_caption(self):
+        f = SimpleUploadedFile("cat.png", PNG, content_type="image/png")
+        res = self.client.post(self.url, {"file": f, "text": " look "}, format="multipart")
+        self.assertEqual(res.status_code, 201)
+        self.assertEqual(res.data["text"], "look")
+        self.assertEqual(res.data["attachment_name"], "cat.png")
+        self.assertEqual(res.data["attachment_type"], "image/png")
+        self.assertTrue(res.data["attachment_url"].startswith("/media/chat/"))
+
+    def test_rejects_bad_files(self):
+        exe = SimpleUploadedFile("run.exe", b"MZ" + b"0" * 20)
+        self.assertEqual(self.client.post(self.url, {"file": exe}, format="multipart").status_code, 400)
+
+        fake = SimpleUploadedFile("fake.png", b"this is not a png at all")
+        self.assertEqual(self.client.post(self.url, {"file": fake}, format="multipart").status_code, 400)
+
+        empty = SimpleUploadedFile("empty.png", b"")
+        self.assertEqual(self.client.post(self.url, {"file": empty}, format="multipart").status_code, 400)
+
+        big = SimpleUploadedFile("big.png", PNG + b"0" * (5 * 1024 * 1024))
+        self.assertEqual(self.client.post(self.url, {"file": big}, format="multipart").status_code, 400)
+
+        self.assertEqual(self.client.post(self.url, {}, format="multipart").status_code, 400)
+        self.assertEqual(Message.objects.count(), 0)
+
+    def test_non_member_cannot_upload(self):
+        self.client.force_authenticate(self.c)
+        f = SimpleUploadedFile("cat.png", PNG)
+        self.assertEqual(self.client.post(self.url, {"file": f}, format="multipart").status_code, 404)
+
+    def test_deleting_message_removes_file(self):
+        f = SimpleUploadedFile("cat.png", PNG)
+        res = self.client.post(self.url, {"file": f}, format="multipart")
+        msg = Message.objects.get(id=res.data["id"])
+        path = msg.attachment.path
+        self.assertTrue(os.path.exists(path))
+
+        self.assertEqual(self.client.delete(f"/api/chat/messages/{msg.id}/").status_code, 204)
+        self.assertFalse(os.path.exists(path))
+
+        item = self.client.get(f"/api/chat/rooms/{self.room.id}/messages/").data["results"][0]
+        self.assertTrue(item["is_deleted"])
+        self.assertIsNone(item["attachment_url"])
+        self.assertEqual(item["attachment_name"], "")

@@ -32,15 +32,14 @@ def notify_room_read(user, room_id, unread_count):
 
 def notify_message_deleted(message):
     payload = {"room": message.room_id, "message_id": message.id}
-    # People who currently have this room open
+    
     _send_group(f"chat_{message.room_id}", {"type": "message.deleted", **payload})
-    # Every member's sidebar (preview and unread badge)
+   
     for user_id in message.room.members.values_list("id", flat=True):
         _send_group(f"user_{user_id}", {"type": "room.message_deleted", **payload})
         
 
 def notify_message_edited(message):
-    # JSON round-trip so the channel layer only gets plain dict/str/None values
     data = json.loads(JSONRenderer().render(MessageSerializer(message).data))
     _send_group(f"chat_{message.room_id}", {"type": "message.edited", "message": data})
     for user_id in message.room.members.values_list("id", flat=True):
@@ -56,3 +55,9 @@ def notify_read_receipt(user, room_id, last_read_id):
             "last_read_id": last_read_id,
         },
     )
+    
+def notify_message_created(message):
+    data = json.loads(JSONRenderer().render(MessageSerializer(message).data))
+    _send_group(f"chat_{message.room_id}", {"type": "chat.message", "message": data})
+    for user_id in message.room.members.values_list("id", flat=True):
+        _send_group(f"user_{user_id}", {"type": "room.update", "message": data})

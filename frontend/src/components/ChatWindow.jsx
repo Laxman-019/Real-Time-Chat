@@ -1,7 +1,10 @@
 import {
-  Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState,
+  Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
 } from "react";
-import { deleteMessage, editMessage, fetchMessages, fetchRoom, markRead } from "../api/chat";
+import {
+  deleteMessage, editMessage, fetchMessages, fetchRoom, markRead, uploadAttachment,
+} from "../api/chat";
+import { ALLOWED_TYPES, MAX_BYTES, formatSize } from "../utils/media";
 import useChatSocket from "../hooks/useChatSocket";
 import { dayKey, dayLabel } from "../utils/dates";
 import Avatar from "./Avatar";
@@ -25,6 +28,10 @@ export default function ChatWindow({ room, user, onlineIds, onBack, onNewMessage
   const lastMarkedRef = useRef(0);
   const typingTimers = useRef({});
   const lastTypingSent = useRef(0);
+  const [pendingFile, setPendingFile] = useState(null);
+  const [uploading, setUploading] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const fileInputRef = useRef(null);
 
   const listRef = useRef(null);
   const inputRef = useRef(null);
@@ -245,6 +252,12 @@ export default function ChatWindow({ room, user, onlineIds, onBack, onNewMessage
   }, [text]);
 
   const submit = () => {
+    if (uploading) return;
+    if (pendingFile) {
+      sendAttachment();
+      return;
+    }
+
     const trimmed = text.trim();
     if (!trimmed) return;
     if (send(trimmed)) {
@@ -271,6 +284,62 @@ export default function ChatWindow({ room, user, onlineIds, onBack, onNewMessage
     if (value.trim() && Date.now() - lastTypingSent.current > 2000) {
       lastTypingSent.current = Date.now();
       sendTyping();
+    }
+  };
+
+  const previewUrl = useMemo(
+    () =>
+      pendingFile && pendingFile.type.startsWith("image/")
+        ? URL.createObjectURL(pendingFile)
+        : "",
+    [pendingFile]
+  );
+  useEffect(
+    () => () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    },
+    [previewUrl]
+  );
+
+  // Images load after render and change the height, so keep the view pinned to the bottom
+  const handleMediaLoad = useCallback(() => {
+    const el = listRef.current;
+    if (el && nearBottomRef.current) el.scrollTop = el.scrollHeight;
+  }, []);
+
+  const handleFilePick = (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";   // lets the user pick the same file again later
+    if (!file) return;
+    if (!ALLOWED_TYPES.includes(file.type)) {
+      setError("Only JPG, PNG, GIF, WebP images and PDF files are allowed.");
+      return;
+    }
+    if (file.size > MAX_BYTES) {
+      setError("File is too large (max 5 MB).");
+      return;
+    }
+    setError("");
+    setPendingFile(file);
+    inputRef.current?.focus();
+  };
+
+  const sendAttachment = async () => {
+    setUploading(true);
+    setProgress(0);
+    setError("");
+    try {
+      const msg = await uploadAttachment(room.id, pendingFile, text.trim(), setProgress);
+      scrollActionRef.current = "bottom";
+      addMessages([msg]);   // the socket event brings it too; merging by id makes that harmless
+      onNewMessage(room.id, msg);
+      setPendingFile(null);
+      setText("");
+      lastTypingSent.current = 0;
+    } catch (err) {
+      setError(err.response?.data?.detail || "Could not upload the file.");
+    } finally {
+      setUploading(false);
     }
   };
 
@@ -393,6 +462,7 @@ export default function ChatWindow({ room, user, onlineIds, onBack, onNewMessage
                   showSeenLabel={room.is_group && m.id === lastMineId}
                   onDelete={handleDelete}
                   onEdit={handleEdit}
+                  onMediaLoad={handleMediaLoad}
                 />
               </Fragment>
             );
@@ -411,24 +481,78 @@ export default function ChatWindow({ room, user, onlineIds, onBack, onNewMessage
 
       <div className="h-5 px-4 text-xs text-gray-400 italic">{typingText}</div>
       {error && <p className="px-4 text-red-400 text-sm">{error}</p>}
-      <div className="p-3 border-t border-gray-700 flex items-end gap-2">
+
+      {pendingFile && (
+        <div className="px-3 pt-3 border-t border-gray-700 flex items-center gap-3">
+          {previewUrl ? (
+            <img src={previewUrl} alt="" className="w-14 h-14 rounded object-cover" />
+          ) : (
+            <div className="w-14 h-14 rounded bg-gray-700 flex items-center justify-center text-2xl">
+              📄
+            </div>
+          )}
+          <div className="flex-1 min-w-0">
+            <p className="truncate text-sm">{pendingFile.name}</p>
+            <p className="text-xs text-gray-400">
+              {uploading ? `Uploading ${progress}%` : formatSize(pendingFile.size)}
+            </p>
+            {uploading && (
+              <div className="mt-1 h-1 rounded bg-gray-700 overflow-hidden">
+                <div className="h-full bg-blue-500 transition-all" style={{ width: `${progress}%` }} />
+              </div>
+            )}
+          </div>
+          <button
+            onClick={() => setPendingFile(null)}
+            disabled={uploading}
+            aria-label="Remove attachment"
+            className="text-gray-400 hover:text-white text-xl disabled:opacity-50"
+          >
+            ×
+          </button>
+        </div>
+      )}
+
+      <div className={`p-3 flex items-end gap-2 ${pendingFile ? "" : "border-t border-gray-700"}`}>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/jpeg,image/png,image/gif,image/webp,application/pdf"
+          onChange={handleFilePick}
+          className="hidden"
+        />
+        <button
+          onClick={() => fileInputRef.current?.click()}
+          disabled={status !== "open" || uploading}
+          aria-label="Attach a file"
+          title="Attach image or PDF"
+          className="px-3 py-3 rounded-full bg-gray-700 hover:bg-gray-600 disabled:opacity-50"
+        >
+          📎
+        </button>
         <textarea
           ref={inputRef}
           rows={1}
           value={text}
           onChange={handleChange}
           onKeyDown={handleKeyDown}
-          disabled={status !== "open"}
+          disabled={status !== "open" || uploading}
           maxLength={2000}
-          placeholder={status === "open" ? "Type a message (Shift+Enter for a new line)" : "Connecting..."}
+          placeholder={
+            status !== "open"
+              ? "Connecting..."
+              : pendingFile
+              ? "Add a caption (optional)"
+              : "Type a message (Shift+Enter for a new line)"
+          }
           className="flex-1 p-3 rounded-2xl bg-gray-700 outline-none resize-none focus:ring-2 focus:ring-blue-500 disabled:opacity-50"
         />
         <button
           onClick={submit}
-          disabled={status !== "open" || !text.trim()}
+          disabled={status !== "open" || uploading || (!text.trim() && !pendingFile)}
           className="px-5 py-3 rounded-full bg-blue-600 hover:bg-blue-700 font-semibold disabled:opacity-50"
         >
-          Send
+          {uploading ? "..." : "Send"}
         </button>
       </div>
     </div>

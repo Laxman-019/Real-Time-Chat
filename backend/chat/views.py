@@ -1,3 +1,5 @@
+import os
+
 from django.contrib.auth.models import User
 from django.db.models import Count, IntegerField, Max, OuterRef, Subquery
 from django.db.models.functions import Coalesce
@@ -5,16 +7,18 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import generics, status
 from rest_framework.pagination import PageNumberPagination
+from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .models import Message, Room, RoomRead
 from .notify import (
-    notify_message_deleted, notify_message_edited,
+    notify_message_created, notify_message_deleted, notify_message_edited,
     notify_read_receipt, notify_room_created, notify_room_read,
 )
 from .serializers import CreateGroupSerializer, MessageSerializer, RoomSerializer
 from .services import unread_count_for
+from .uploads import validate_attachment
 
 
 def my_rooms(user):
@@ -153,9 +157,17 @@ class MessageDeleteView(APIView):
             return Response({"detail": "You can only delete your own messages."}, status=403)
 
         if message.deleted_at is None:
+            if message.attachment:
+                message.attachment.delete(save=False)   # removes the file from disk
+            message.attachment_name = ""
+            message.attachment_type = ""
+            message.attachment_size = None
             message.deleted_at = timezone.now()
             message.text = ""
-            message.save(update_fields=["deleted_at", "text"])
+            message.save(update_fields=[
+                "deleted_at", "text", "attachment",
+                "attachment_name", "attachment_type", "attachment_size",
+            ])
             notify_message_deleted(message)
 
         return Response(status=204)
@@ -184,3 +196,36 @@ class MessageDeleteView(APIView):
             notify_message_edited(message)
 
         return Response(MessageSerializer(message).data)
+
+
+class MessageUploadView(APIView):
+    """POST multipart: file (required) + text (optional caption)."""
+    parser_classes = [MultiPartParser, FormParser]
+
+    def post(self, request, room_id):
+        room = get_object_or_404(Room.objects.filter(members=request.user), id=room_id)
+
+        upload = request.FILES.get("file")
+        if upload is None:
+            return Response({"detail": "No file was sent."}, status=400)
+
+        content_type, error = validate_attachment(upload)
+        if error:
+            return Response({"detail": error}, status=400)
+
+        caption = request.data.get("text", "")
+        caption = caption.strip() if isinstance(caption, str) else ""
+        if len(caption) > 2000:
+            return Response({"detail": "Caption too long (max 2000 characters)."}, status=400)
+
+        message = Message.objects.create(
+            room=room,
+            sender=request.user,
+            text=caption,
+            attachment=upload,
+            attachment_name=os.path.basename(upload.name)[:255],
+            attachment_type=content_type,
+            attachment_size=upload.size,
+        )
+        notify_message_created(message)
+        return Response(MessageSerializer(message).data, status=201)

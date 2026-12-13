@@ -1,7 +1,8 @@
 import { useState } from "react";
+import { formatSize, mediaUrl } from "../utils/media";
 
 export default function MessageBubble({
-  message, isMine, showSender, onDelete, onEdit, seenBy, showSeenLabel,
+  message, isMine, showSender, onDelete, onEdit, seenBy, showSeenLabel, onMediaLoad,
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
@@ -13,6 +14,9 @@ export default function MessageBubble({
   });
   const deleted = message.is_deleted;
   const canAct = isMine && !deleted;
+  const hasAttachment = !deleted && Boolean(message.attachment_url);
+  const isImage = hasAttachment && message.attachment_type?.startsWith("image/");
+  const fileUrl = hasAttachment ? mediaUrl(message.attachment_url) : "";
 
   const startEdit = () => {
     setDraft(message.text);
@@ -47,7 +51,7 @@ export default function MessageBubble({
     <div className={`group flex items-center gap-2 ${isMine ? "justify-end" : "justify-start"}`}>
       {canAct && !editing && (
         <>
-          {onEdit && (
+          {onEdit && !hasAttachment && (
             <button onClick={startEdit} aria-label="Edit message" title="Edit" className={actionBtn}>
               ✎
             </button>
@@ -78,6 +82,34 @@ export default function MessageBubble({
           <p className="text-xs font-semibold text-blue-300 mb-0.5">{message.sender.username}</p>
         )}
 
+        {hasAttachment &&
+          (isImage ? (
+            <a href={fileUrl} target="_blank" rel="noreferrer" className="block mb-1">
+              <img
+                src={fileUrl}
+                alt={message.attachment_name}
+                loading="lazy"
+                onLoad={onMediaLoad}
+                className="rounded-lg max-h-64 max-w-full object-cover"
+              />
+            </a>
+          ) : (
+            <a
+              href={fileUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="flex items-center gap-2 p-2 mb-1 rounded-lg bg-black/20 hover:bg-black/30"
+            >
+              <span className="text-2xl">📄</span>
+              <span className="min-w-0">
+                <span className="block truncate text-sm">{message.attachment_name}</span>
+                <span className="block text-xs opacity-70">
+                  {formatSize(message.attachment_size)}
+                </span>
+              </span>
+            </a>
+          ))}
+
         {editing ? (
           <div className="space-y-2">
             <textarea
@@ -103,9 +135,11 @@ export default function MessageBubble({
             </div>
           </div>
         ) : (
-          <p className="whitespace-pre-wrap break-words">
-            {deleted ? "This message was deleted" : message.text}
-          </p>
+          (deleted || message.text) && (
+            <p className="whitespace-pre-wrap break-words">
+              {deleted ? "This message was deleted" : message.text}
+            </p>
+          )
         )}
 
         <p className="text-[10px] text-gray-300/70 text-right mt-1">
