@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { fetchRoom, fetchRooms } from "../api/chat";
+import { fetchRoom, fetchRooms, fetchSettings, updateSettings } from "../api/chat";
 import ChatWindow from "../components/ChatWindow";
 import NewChatModal from "../components/NewChatModal";
 import Sidebar from "../components/Sidebar";
@@ -21,6 +21,7 @@ export default function Chat() {
   const [showModal, setShowModal] = useState(false);
   const [permission, setPermission] = useState(getPermission);
   const [muted, setMutedState] = useState(isMuted);
+  const [receipts, setReceipts] = useState(true);
 
   const activeIdRef = useRef(null);
   const roomsRef = useRef([]);
@@ -150,7 +151,7 @@ export default function Chat() {
     [ensureRoom, announce, user.id]
   );
 
-  const { onlineIds, requestSnapshot, status } = usePresence(handleUserEvent);
+  const { onlineIds, lastSeen, requestSnapshot, status } = usePresence(handleUserEvent);
 
   useEffect(() => { snapshotRef.current = requestSnapshot; }, [requestSnapshot]);
 
@@ -189,6 +190,18 @@ export default function Chat() {
     setMutedState(next);
   };
 
+  useEffect(() => {
+    fetchSettings()
+      .then((s) => setReceipts(s.send_receipts))
+      .catch(() => {});
+  }, []);
+
+  const toggleReceipts = () => {
+    const next = !receipts;
+    setReceipts(next);   // optimistic; roll back if the server refuses
+    updateSettings({ send_receipts: next }).catch(() => setReceipts(!next));
+  };
+
   const totalUnread = rooms.reduce((n, r) => n + (r.unread_count || 0), 0);
   useEffect(() => {
     document.title = totalUnread > 0 ? `(${totalUnread}) Chat` : "Chat";
@@ -209,11 +222,13 @@ export default function Chat() {
           onlineIds={onlineIds}
           permission={permission}
           muted={muted}
+          receipts={receipts}
           onSelect={setActiveId}
           onNewChat={() => setShowModal(true)}
           onLogout={logout}
           onEnableNotifications={enableNotifications}
           onToggleMute={toggleMute}
+          onToggleReceipts={toggleReceipts}
         />
       </aside>
 
@@ -224,6 +239,7 @@ export default function Chat() {
             room={activeRoom}
             user={user}
             onlineIds={onlineIds}
+            lastSeen={lastSeen}
             onBack={() => setActiveId(null)}
             onNewMessage={handleNewMessage}
             onRead={handleRead}

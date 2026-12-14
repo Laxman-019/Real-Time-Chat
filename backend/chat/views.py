@@ -9,6 +9,7 @@ from rest_framework import generics, status
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from .models import Message, Room, RoomRead
@@ -44,7 +45,7 @@ def my_rooms(user):
         Room.objects.filter(members=user)
         .annotate(last_read=Coalesce(Subquery(last_read), 0, output_field=IntegerField()))
         .annotate(unread_count=Coalesce(Subquery(unread), 0, output_field=IntegerField()))
-        .prefetch_related("members", "reads")
+        .prefetch_related("members__profile", "reads__user__profile")
     )
 
 
@@ -141,7 +142,8 @@ class MarkReadView(APIView):
 
         unread = unread_count_for(room, request.user)
         notify_room_read(request.user, room.id, unread)   # sync my other tabs
-        if moved:
+        profile = getattr(request.user, "profile", None)
+        if moved and (profile is None or profile.send_receipts):
             notify_read_receipt(request.user, room.id, target)   # tell the room
         return Response({"room_id": room.id, "unread_count": unread})
 
@@ -201,6 +203,8 @@ class MessageDeleteView(APIView):
 class MessageUploadView(APIView):
     """POST multipart: file (required) + text (optional caption)."""
     parser_classes = [MultiPartParser, FormParser]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "upload"
 
     def post(self, request, room_id):
         room = get_object_or_404(Room.objects.filter(members=request.user), id=room_id)

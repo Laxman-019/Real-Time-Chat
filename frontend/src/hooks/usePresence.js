@@ -3,9 +3,9 @@ import useSocket from "./useSocket";
 
 const HEARTBEAT_MS = 30000;
 
-
 export default function usePresence(onEvent) {
   const [onlineIds, setOnlineIds] = useState(() => new Set());
+  const [lastSeen, setLastSeen] = useState({});
   const onEventRef = useRef(onEvent);
 
   useEffect(() => {
@@ -22,6 +22,9 @@ export default function usePresence(onEvent) {
         else next.delete(event.user_id);
         return next;
       });
+      if (!event.online) {
+        setLastSeen((prev) => ({ ...prev, [event.user_id]: new Date().toISOString() }));
+      }
     } else if (event.type !== "pong") {
       onEventRef.current?.(event);
     }
@@ -41,5 +44,5 @@ export default function usePresence(onEvent) {
 
   const requestSnapshot = useCallback(() => sendJson({ type: "snapshot" }), [sendJson]);
 
-  return { onlineIds, requestSnapshot, status };
+  return { onlineIds, lastSeen, requestSnapshot, status };
 }

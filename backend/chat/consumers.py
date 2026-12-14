@@ -1,17 +1,23 @@
 import json
 import time
+from collections import deque
 
 from asgiref.sync import sync_to_async
 from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncWebsocketConsumer
 from django.contrib.auth.models import User
 from django.core.cache import cache
+from django.utils import timezone
+
+from users.models import Profile
 
 from .models import Message, Room
 
 MAX_LENGTH = 2000
 TYPING_MIN_INTERVAL = 1.0
 SNAPSHOT_MIN_INTERVAL = 1.0
+MAX_MESSAGES = 10      # per RATE_WINDOW seconds, per connection
+RATE_WINDOW = 10.0
 PRESENCE_TTL = 90
 
 
@@ -25,6 +31,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
         self.room_id = self.scope["url_route"]["kwargs"]["room_id"]
         self.group_name = f"chat_{self.room_id}"
         self.last_typing = float("-inf")
+        self.sent_times = deque()
 
         if not self.user.is_authenticated or not await self.is_member():
             await self.close()
@@ -62,6 +69,10 @@ class ChatConsumer(AsyncWebsocketConsumer):
             return await self.send_error("Message cannot be empty.")
         if len(text) > MAX_LENGTH:
             return await self.send_error(f"Message too long (max {MAX_LENGTH} characters).")
+        if self.rate_limited():
+            return await self.send_error("You're sending messages too fast. Please slow down.")
+        if not await self.is_member():
+            return await self.close()
 
         message, member_ids = await self.save_message(text)
 
@@ -73,6 +84,15 @@ class ChatConsumer(AsyncWebsocketConsumer):
             await self.channel_layer.group_send(
                 f"user_{member_id}", {"type": "room.update", "message": message}
             )
+
+    def rate_limited(self):
+        now = time.monotonic()
+        while self.sent_times and now - self.sent_times[0] > RATE_WINDOW:
+            self.sent_times.popleft()
+        if len(self.sent_times) >= MAX_MESSAGES:
+            return True
+        self.sent_times.append(now)
+        return False
 
     async def handle_typing(self):
         now = time.monotonic()
@@ -172,6 +192,7 @@ class UserConsumer(AsyncWebsocketConsumer):
             await self.channel_layer.group_discard(self.group_name, self.channel_name)
         if getattr(self, "counted", False):
             if await self.mark_offline():
+                await self.touch_last_seen()
                 await self.broadcast_presence(False)
 
     async def receive(self, text_data=None, bytes_data=None):
@@ -230,6 +251,12 @@ class UserConsumer(AsyncWebsocketConsumer):
                 f"user_{contact_id}",
                 {"type": "presence.update", "user_id": self.user.id, "online": online},
             )
+
+    @database_sync_to_async
+    def touch_last_seen(self):
+        Profile.objects.update_or_create(
+            user_id=self.user.id, defaults={"last_seen": timezone.now()}
+        )
 
     @database_sync_to_async
     def get_contact_ids(self):

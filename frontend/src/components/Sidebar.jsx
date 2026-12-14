@@ -10,8 +10,8 @@ function matches(room, q) {
 }
 
 export default function Sidebar({
-  rooms, activeId, loading, user, onlineIds, permission, muted,
-  onSelect, onNewChat, onLogout, onEnableNotifications, onToggleMute,
+  rooms, activeId, loading, user, onlineIds, permission, muted, receipts,
+  onSelect, onNewChat, onLogout, onEnableNotifications, onToggleMute, onToggleReceipts,
 }) {
   const [query, setQuery] = useState("");
   const q = query.trim().toLowerCase();
@@ -72,6 +72,14 @@ export default function Sidebar({
             </span>
           )}
         </div>
+
+        <button
+          onClick={onToggleReceipts}
+          title="When off, others can't see when you've read their messages"
+          className="text-xs text-gray-400 hover:text-white"
+        >
+          {receipts ? "✓✓ Read receipts on" : "✓ Read receipts off"}
+        </button>
       </div>
 
       <div className="flex-1 overflow-y-auto">
