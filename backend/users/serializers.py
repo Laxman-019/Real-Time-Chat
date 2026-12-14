@@ -24,3 +24,14 @@ class UserSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
         fields = ("id", "username", "email")
+        
+        
+class MemberSerializer(UserSerializer):
+    last_seen = serializers.SerializerMethodField()
+
+    class Meta(UserSerializer.Meta):
+        fields = UserSerializer.Meta.fields + ("last_seen",)
+
+    def get_last_seen(self, obj):
+        profile = getattr(obj, "profile", None)
+        return profile.last_seen if profile else None

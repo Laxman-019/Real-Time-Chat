@@ -40,3 +40,8 @@ export const uploadAttachment = (roomId, file, text = "", onProgress) => {
     })
     .then((r) => r.data);
 };
+
+export const fetchSettings = () => api.get("/auth/settings/").then((r) => r.data);
+
+export const updateSettings = (patch) =>
+  api.patch("/auth/settings/", patch).then((r) => r.data);

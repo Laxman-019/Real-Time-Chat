@@ -1,8 +1,9 @@
-from rest_framework import serializers
 from django.contrib.auth.models import User
+from rest_framework import serializers
 
-from users.serializers import UserSerializer
-from .models import Room, Message
+from users.serializers import MemberSerializer, UserSerializer
+
+from .models import Message, Room
 from .services import unread_count_for
 
 
@@ -25,7 +26,7 @@ class MessageSerializer(serializers.ModelSerializer):
     def get_attachment_url(self, obj):
         if obj.deleted_at is not None or not obj.attachment:
             return None
-        return obj.attachment.url  
+        return obj.attachment.url
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
@@ -38,7 +39,7 @@ class MessageSerializer(serializers.ModelSerializer):
 
 
 class RoomSerializer(serializers.ModelSerializer):
-    members = UserSerializer(many=True, read_only=True)
+    members = MemberSerializer(many=True, read_only=True)
     display_name = serializers.SerializerMethodField()
     last_message = serializers.SerializerMethodField()
     unread_count = serializers.SerializerMethodField()
@@ -65,7 +66,7 @@ class RoomSerializer(serializers.ModelSerializer):
     def get_last_message(self, obj):
         msg = (
             obj.messages
-            .filter(deleted_at__isnull=True)   
+            .filter(deleted_at__isnull=True)
             .order_by("-timestamp")
             .first()
         )
@@ -77,9 +78,14 @@ class RoomSerializer(serializers.ModelSerializer):
             return annotated
         request = self.context.get("request")
         return unread_count_for(obj, request.user) if request else 0
-    
+
     def get_read_state(self, obj):
-        return {str(r.user_id): r.last_read_id for r in obj.reads.all()}
+        state = {}
+        for r in obj.reads.all():
+            profile = getattr(r.user, "profile", None)
+            if profile is None or profile.send_receipts:
+                state[str(r.user_id)] = r.last_read_id
+        return state
 
 
 class CreateGroupSerializer(serializers.Serializer):
@@ -93,5 +99,3 @@ class CreateGroupSerializer(serializers.Serializer):
         if User.objects.filter(id__in=ids).count() != len(ids):
             raise serializers.ValidationError("One or more users do not exist.")
         return list(ids)
-    
-

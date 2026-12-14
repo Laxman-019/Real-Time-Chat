@@ -4,8 +4,10 @@ import tempfile
 
 from django.contrib.auth.models import User
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.utils import timezone
 from rest_framework.test import APIClient, APITestCase
 
+from users.models import Profile
 from .models import Message, Room
 from channels.db import database_sync_to_async
 from channels.testing import WebsocketCommunicator
@@ -210,7 +212,32 @@ class ChatAPITests(APITestCase):
         self.client.force_authenticate(self.a)
         data = self.client.get(f"/api/chat/rooms/{room.id}/").data
         self.assertEqual(data["read_state"][str(self.b.id)], m1.id)
-        
+
+    def test_room_members_include_last_seen(self):
+        room = self._room_with(self.a, self.b)
+        Profile.objects.filter(user=self.b).update(last_seen=timezone.now())
+        self.client.force_authenticate(self.a)
+        data = self.client.get(f"/api/chat/rooms/{room.id}/").data
+        other = next(m for m in data["members"] if m["id"] == self.b.id)
+        self.assertIsNotNone(other["last_seen"])
+
+    def test_receipts_toggle_hides_read_state(self):
+        room = self._room_with(self.a, self.b)
+        m1 = Message.objects.create(room=room, sender=self.a, text="1")
+
+        self.client.force_authenticate(self.b)
+        self.assertEqual(self.client.get("/api/auth/settings/").data, {"send_receipts": True})
+        bad = self.client.patch("/api/auth/settings/", {"send_receipts": "no"}, format="json")
+        self.assertEqual(bad.status_code, 400)
+        ok = self.client.patch("/api/auth/settings/", {"send_receipts": False}, format="json")
+        self.assertFalse(ok.data["send_receipts"])
+
+        self.client.post(f"/api/chat/rooms/{room.id}/read/", {"last_read_id": m1.id}, format="json")
+
+        self.client.force_authenticate(self.a)
+        data = self.client.get(f"/api/chat/rooms/{room.id}/").data
+        self.assertNotIn(str(self.b.id), data["read_state"])
+
 class ChatConsumerTests(TransactionTestCase):
     def setUp(self):
         self.a = User.objects.create_user("a", password="Test@12345")
@@ -341,7 +368,25 @@ class ChatConsumerTests(TransactionTestCase):
             },
         )
         await chat_a.disconnect()
-        
+
+    async def test_message_rate_limit(self):
+        ca = WebsocketCommunicator(application, self.url(self.a))
+        await ca.connect()
+        for i in range(11):
+            await ca.send_json_to({"text": f"m{i}"})
+
+        events = []
+        while not await ca.receive_nothing():
+            events.append(await ca.receive_json_from())
+
+        errors = [e for e in events if e["type"] == "error"]
+        self.assertEqual(len(errors), 1)
+        self.assertIn("too fast", errors[0]["detail"])
+        count = await database_sync_to_async(Message.objects.count)()
+        self.assertEqual(count, 10)
+        await ca.disconnect()
+
+
 
 def test_pagination_has_no_overlap(self):
     room = Room.objects.create(is_group=False)
@@ -479,6 +524,14 @@ class PresenceTests(TransactionTestCase):
             {"type": "room_read", "room_id": self.room.id, "unread_count": 0},
         )
         await tab.disconnect()
+
+    async def test_last_seen_saved_when_last_connection_closes(self):
+        get_seen = database_sync_to_async(lambda: Profile.objects.get(user=self.a).last_seen)
+        ca = await self.connect_user(self.a)
+        await ca.receive_json_from()
+        self.assertIsNone(await get_seen())
+        await ca.disconnect()
+        self.assertIsNotNone(await get_seen())
 
 
 TEST_MEDIA = tempfile.mkdtemp()

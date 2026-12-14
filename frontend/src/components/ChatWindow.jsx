@@ -6,7 +6,8 @@ import {
 } from "../api/chat";
 import { ALLOWED_TYPES, MAX_BYTES, formatSize } from "../utils/media";
 import useChatSocket from "../hooks/useChatSocket";
-import { dayKey, dayLabel } from "../utils/dates";
+import { dayKey, dayLabel, lastSeenLabel } from "../utils/dates";
+import EmojiPicker from "./EmojiPicker";
 import Avatar from "./Avatar";
 import MessageBubble from "./MessageBubble";
 import { isRoomOnline } from "../utils/rooms";
@@ -14,7 +15,9 @@ import { isRoomOnline } from "../utils/rooms";
 const NEAR_BOTTOM_PX = 120;
 const TOP_TRIGGER_PX = 80;
 
-export default function ChatWindow({ room, user, onlineIds, onBack, onNewMessage, onRead }) {
+export default function ChatWindow({
+  room, user, onlineIds, lastSeen = {}, onBack, onNewMessage, onRead, onRoomChanged, onLeft,
+}) {
   const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadingOlder, setLoadingOlder] = useState(false);
@@ -31,6 +34,7 @@ export default function ChatWindow({ room, user, onlineIds, onBack, onNewMessage
   const [pendingFile, setPendingFile] = useState(null);
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState(0);
+  const [showEmoji, setShowEmoji] = useState(false);
   const fileInputRef = useRef(null);
 
   const listRef = useRef(null);
@@ -287,6 +291,18 @@ export default function ChatWindow({ room, user, onlineIds, onBack, onNewMessage
     }
   };
 
+  const insertEmoji = (emoji) => {
+    const el = inputRef.current;
+    const start = el?.selectionStart ?? text.length;
+    const end = el?.selectionEnd ?? text.length;
+    setText((text.slice(0, start) + emoji + text.slice(end)).slice(0, 2000));
+    requestAnimationFrame(() => {
+      el?.focus();
+      const pos = start + emoji.length;
+      el?.setSelectionRange(pos, pos);
+    });
+  };
+
   const previewUrl = useMemo(
     () =>
       pendingFile && pendingFile.type.startsWith("image/")
@@ -356,11 +372,12 @@ export default function ChatWindow({ room, user, onlineIds, onBack, onNewMessage
   const othersOnline = room.members.filter(
     (m) => m.id !== user.id && onlineIds.has(m.id)
   ).length;
+  const other = room.is_group ? null : room.members.find((m) => m.id !== user.id);
   const subtitle = room.is_group
     ? `${room.members.length} members · ${othersOnline} online`
     : othersOnline > 0
     ? "Online"
-    : "Offline";
+    : lastSeenLabel(other ? lastSeen[other.id] || other.last_seen : null);
 
   const handleDelete = async (message) => {
     if (!window.confirm("Delete this message for everyone?")) return;
@@ -479,8 +496,8 @@ export default function ChatWindow({ room, user, onlineIds, onBack, onNewMessage
         )}
       </div>
 
-      <div className="h-5 px-4 text-xs text-gray-400 italic">{typingText}</div>
-      {error && <p className="px-4 text-red-400 text-sm">{error}</p>}
+      <div className="h-5 px-4 text-xs text-gray-400 italic" aria-live="polite">{typingText}</div>
+      {error && <p role="alert" className="px-4 text-red-400 text-sm">{error}</p>}
 
       {pendingFile && (
         <div className="px-3 pt-3 border-t border-gray-700 flex items-center gap-3">
@@ -513,7 +530,10 @@ export default function ChatWindow({ room, user, onlineIds, onBack, onNewMessage
         </div>
       )}
 
-      <div className={`p-3 flex items-end gap-2 ${pendingFile ? "" : "border-t border-gray-700"}`}>
+      <div className={`relative p-3 flex items-end gap-2 ${pendingFile ? "" : "border-t border-gray-700"}`}>
+        {showEmoji && (
+          <EmojiPicker onPick={insertEmoji} onClose={() => setShowEmoji(false)} />
+        )}
         <input
           ref={fileInputRef}
           type="file"
@@ -529,6 +549,16 @@ export default function ChatWindow({ room, user, onlineIds, onBack, onNewMessage
           className="px-3 py-3 rounded-full bg-gray-700 hover:bg-gray-600 disabled:opacity-50"
         >
           📎
+        </button>
+        <button
+          type="button"
+          onClick={() => setShowEmoji((v) => !v)}
+          disabled={status !== "open" || uploading}
+          aria-label="Insert emoji"
+          title="Emoji"
+          className="px-3 py-3 rounded-full bg-gray-700 hover:bg-gray-600 disabled:opacity-50"
+        >
+          😊
         </button>
         <textarea
           ref={inputRef}
