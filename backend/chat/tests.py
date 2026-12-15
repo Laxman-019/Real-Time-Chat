@@ -598,3 +598,9 @@ class UploadTests(APITestCase):
         self.assertTrue(item["is_deleted"])
         self.assertIsNone(item["attachment_url"])
         self.assertEqual(item["attachment_name"], "")
+        
+class HealthTests(APITestCase):
+    def test_health_endpoint(self):
+        res = self.client.get("/api/health/")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json(), {"status": "ok"})
