@@ -11,12 +11,14 @@ class MessageSerializer(serializers.ModelSerializer):
     sender = UserSerializer(read_only=True)
     is_deleted = serializers.SerializerMethodField()
     attachment_url = serializers.SerializerMethodField()
+    reply_to = serializers.SerializerMethodField()
 
     class Meta:
         model = Message
         fields = (
             "id", "room", "sender", "text", "timestamp", "edited_at", "is_deleted",
             "attachment_url", "attachment_name", "attachment_type", "attachment_size",
+            "reply_to",
         )
         read_only_fields = fields
 
@@ -28,6 +30,20 @@ class MessageSerializer(serializers.ModelSerializer):
             return None
         return obj.attachment.url
 
+    def get_reply_to(self, obj):
+        original = obj.reply_to
+        if original is None:
+            return None
+        deleted = original.deleted_at is not None
+        return {
+            "id": original.id,
+            "sender": {"id": original.sender_id, "username": original.sender.username},
+            "text": "" if deleted else original.text[:120],
+            "is_deleted": deleted,
+            "attachment_name": "" if deleted else original.attachment_name,
+            "attachment_type": "" if deleted else original.attachment_type,
+        }
+
     def to_representation(self, instance):
         data = super().to_representation(instance)
         if instance.deleted_at is not None:
@@ -36,7 +52,7 @@ class MessageSerializer(serializers.ModelSerializer):
             data["attachment_type"] = ""
             data["attachment_size"] = None
         return data
-
+    
 
 class RoomSerializer(serializers.ModelSerializer):
     members = MemberSerializer(many=True, read_only=True)

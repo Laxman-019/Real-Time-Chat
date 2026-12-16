@@ -2,7 +2,8 @@ import { useState } from "react";
 import { formatSize, mediaUrl } from "../utils/media";
 
 export default function MessageBubble({
-  message, isMine, showSender, onDelete, onEdit, seenBy, showSeenLabel, onMediaLoad,
+  message, isMine, myId, showSender, onDelete, onEdit, onReply, onJumpTo,
+  seenBy, showSeenLabel, onMediaLoad,
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
@@ -17,6 +18,7 @@ export default function MessageBubble({
   const hasAttachment = !deleted && Boolean(message.attachment_url);
   const isImage = hasAttachment && message.attachment_type?.startsWith("image/");
   const fileUrl = hasAttachment ? mediaUrl(message.attachment_url) : "";
+  const reply = message.reply_to;
 
   const startEdit = () => {
     setDraft(message.text);
@@ -47,29 +49,37 @@ export default function MessageBubble({
   const actionBtn =
     "text-sm text-gray-500 hover:text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-60";
 
+  const actions = !deleted && !editing && (
+    <div className="flex items-center gap-1">
+      {onReply && (
+        <button onClick={() => onReply(message)} aria-label="Reply" title="Reply" className={actionBtn}>
+          ↩
+        </button>
+      )}
+      {canAct && onEdit && !hasAttachment && (
+        <button onClick={startEdit} aria-label="Edit message" title="Edit" className={actionBtn}>
+          ✎
+        </button>
+      )}
+      {canAct && onDelete && (
+        <button
+          onClick={() => onDelete(message)}
+          aria-label="Delete message"
+          title="Delete for everyone"
+          className={`${actionBtn} hover:!text-red-400`}
+        >
+          🗑
+        </button>
+      )}
+    </div>
+  );
+
   return (
     <div className={`group flex items-center gap-2 ${isMine ? "justify-end" : "justify-start"}`}>
-      {canAct && !editing && (
-        <>
-          {onEdit && !hasAttachment && (
-            <button onClick={startEdit} aria-label="Edit message" title="Edit" className={actionBtn}>
-              ✎
-            </button>
-          )}
-          {onDelete && (
-            <button
-              onClick={() => onDelete(message)}
-              aria-label="Delete message"
-              title="Delete for everyone"
-              className={`${actionBtn} hover:!text-red-400`}
-            >
-              🗑
-            </button>
-          )}
-        </>
-      )}
+      {isMine && actions}
 
       <div
+        id={`msg-${message.id}`}
         className={`max-w-[75%] px-3 py-2 rounded-2xl ${
           deleted
             ? "border border-gray-700 text-gray-400 italic"
@@ -80,6 +90,26 @@ export default function MessageBubble({
       >
         {showSender && !isMine && (
           <p className="text-xs font-semibold text-blue-300 mb-0.5">{message.sender.username}</p>
+        )}
+
+        {reply && !deleted && (
+          <button
+            type="button"
+            onClick={() => onJumpTo?.(reply.id)}
+            className="block w-full text-left mb-1 px-2 py-1 rounded border-l-4 border-blue-300/70 bg-black/20 hover:bg-black/30"
+          >
+            <span className="block text-xs font-semibold text-blue-200">
+              {reply.sender.id === myId ? "You" : reply.sender.username}
+            </span>
+            <span className="block text-sm opacity-80 truncate">
+              {reply.is_deleted
+                ? "Message deleted"
+                : reply.text ||
+                  (reply.attachment_type?.startsWith("image/")
+                    ? "📷 Photo"
+                    : `📎 ${reply.attachment_name || "File"}`)}
+            </span>
+          </button>
         )}
 
         {hasAttachment &&
@@ -160,6 +190,8 @@ export default function MessageBubble({
           </p>
         )}
       </div>
+
+      {!isMine && actions}
     </div>
   );
 }

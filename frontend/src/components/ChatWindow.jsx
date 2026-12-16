@@ -35,6 +35,7 @@ export default function ChatWindow({
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState(0);
   const [showEmoji, setShowEmoji] = useState(false);
+  const [replyTo, setReplyTo] = useState(null);
   const fileInputRef = useRef(null);
 
   const listRef = useRef(null);
@@ -186,6 +187,42 @@ export default function ChatWindow({
     }
   }, [room.id, hasMore, addMessages]);
 
+  const scrollToMessage = useCallback((id) => {
+    const el = document.getElementById(`msg-${id}`);
+    if (!el) return false;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    el.classList.add("ring-2", "ring-yellow-400");
+    setTimeout(() => el.classList.remove("ring-2", "ring-yellow-400"), 1500);
+    return true;
+  }, []);
+
+  // Scrolls to a message; if it isn't loaded yet, pulls older pages until it appears
+  const jumpToMessage = useCallback(
+    async (id) => {
+      if (scrollToMessage(id)) return;
+      if (loadingOlderRef.current) return;
+      loadingOlderRef.current = true;
+      try {
+        for (let i = 0; i < 20; i++) {
+          const data = await fetchMessages(room.id, pageRef.current + 1);
+          pageRef.current += 1;
+          scrollActionRef.current = null;   // don't let "preserve scroll" fight the jump
+          addMessages(data.results);
+          setHasMore(Boolean(data.next));
+          await new Promise((resolve) => setTimeout(resolve, 60));   // let React render
+          if (scrollToMessage(id)) return;
+          if (!data.next) break;
+        }
+        setError("That message is too far back to load.");
+      } catch {
+        setError("Could not load older messages.");
+      } finally {
+        loadingOlderRef.current = false;
+      }
+    },
+    [room.id, addMessages, scrollToMessage]
+  );
+
   useEffect(() => {
     const el = listRef.current;
     if (!loading && hasMore && el && el.scrollHeight <= el.clientHeight) {
@@ -264,8 +301,9 @@ export default function ChatWindow({
 
     const trimmed = text.trim();
     if (!trimmed) return;
-    if (send(trimmed)) {
+    if (send(trimmed, replyTo?.id)) {
       setText("");
+      setReplyTo(null);
       lastTypingSent.current = 0;
       setError("");
       requestAnimationFrame(() => inputRef.current?.focus());
@@ -345,11 +383,12 @@ export default function ChatWindow({
     setProgress(0);
     setError("");
     try {
-      const msg = await uploadAttachment(room.id, pendingFile, text.trim(), setProgress);
+      const msg = await uploadAttachment(room.id, pendingFile, text.trim(), setProgress, replyTo?.id);
       scrollActionRef.current = "bottom";
       addMessages([msg]);   // the socket event brings it too; merging by id makes that harmless
       onNewMessage(room.id, msg);
       setPendingFile(null);
+      setReplyTo(null);
       setText("");
       lastTypingSent.current = 0;
     } catch (err) {
@@ -474,11 +513,17 @@ export default function ChatWindow({
                 <MessageBubble
                   message={m}
                   isMine={m.sender.id === user.id}
+                  myId={user.id}
                   showSender={showSender}
                   seenBy={m.sender.id === user.id && !m.is_deleted ? seenByFor(m.id) : null}
                   showSeenLabel={room.is_group && m.id === lastMineId}
                   onDelete={handleDelete}
                   onEdit={handleEdit}
+                  onReply={(msg) => {
+                    setReplyTo(msg);
+                    inputRef.current?.focus();
+                  }}
+                  onJumpTo={jumpToMessage}
                   onMediaLoad={handleMediaLoad}
                 />
               </Fragment>
@@ -498,6 +543,26 @@ export default function ChatWindow({
 
       <div className="h-5 px-4 text-xs text-gray-400 italic" aria-live="polite">{typingText}</div>
       {error && <p role="alert" className="px-4 text-red-400 text-sm">{error}</p>}
+
+      {replyTo && (
+        <div className="px-3 pt-3 border-t border-gray-700 flex items-center gap-3">
+          <div className="flex-1 min-w-0 border-l-4 border-blue-500 pl-3">
+            <p className="text-xs font-semibold text-blue-300">
+              Replying to {replyTo.sender.id === user.id ? "yourself" : replyTo.sender.username}
+            </p>
+            <p className="text-sm text-gray-300 truncate">
+              {replyTo.text || (replyTo.attachment_name ? `📎 ${replyTo.attachment_name}` : "")}
+            </p>
+          </div>
+          <button
+            onClick={() => setReplyTo(null)}
+            aria-label="Cancel reply"
+            className="text-gray-400 hover:text-white text-xl"
+          >
+            ×
+          </button>
+        </div>
+      )}
 
       {pendingFile && (
         <div className="px-3 pt-3 border-t border-gray-700 flex items-center gap-3">
@@ -530,7 +595,7 @@ export default function ChatWindow({
         </div>
       )}
 
-      <div className={`relative p-3 flex items-end gap-2 ${pendingFile ? "" : "border-t border-gray-700"}`}>
+      <div className={`relative p-3 flex items-end gap-2 ${pendingFile || replyTo ? "" : "border-t border-gray-700"}`}>
         {showEmoji && (
           <EmojiPicker onPick={insertEmoji} onClose={() => setShowEmoji(false)} />
         )}

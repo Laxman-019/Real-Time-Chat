@@ -28,10 +28,11 @@ export const deleteMessage = (messageId) => api.delete(`/chat/messages/${message
 export const editMessage = (messageId, text) =>
   api.patch(`/chat/messages/${messageId}/`, { text }).then((r) => r.data);
 
-export const uploadAttachment = (roomId, file, text = "", onProgress) => {
+export const uploadAttachment = (roomId, file, text = "", onProgress, replyTo = null) => {
   const form = new FormData();
   form.append("file", file);
   if (text) form.append("text", text);
+  if (replyTo) form.append("reply_to", replyTo);
   return api
     .post(`/chat/rooms/${roomId}/upload/`, form, {
       onUploadProgress: (e) => {
