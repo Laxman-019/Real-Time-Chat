@@ -386,6 +386,30 @@ class ChatConsumerTests(TransactionTestCase):
         self.assertEqual(count, 10)
         await ca.disconnect()
 
+    async def test_reply_is_saved_and_serialized(self):
+        original = await database_sync_to_async(Message.objects.create)(
+            room=self.room, sender=self.b, text="original message"
+        )
+        ca = WebsocketCommunicator(application, self.url(self.a))
+        await ca.connect()
+        await ca.send_json_to({"text": "answer", "reply_to": original.id})
+        event = await ca.receive_json_from()
+        self.assertEqual(event["message"]["reply_to"]["id"], original.id)
+        self.assertEqual(event["message"]["reply_to"]["sender"]["username"], "b")
+        await ca.disconnect()
+
+    async def test_reply_to_other_room_is_ignored(self):
+        other_room = await database_sync_to_async(Room.objects.create)(is_group=False)
+        foreign = await database_sync_to_async(Message.objects.create)(
+            room=other_room, sender=self.b, text="private"
+        )
+        ca = WebsocketCommunicator(application, self.url(self.a))
+        await ca.connect()
+        await ca.send_json_to({"text": "sneaky", "reply_to": foreign.id})
+        event = await ca.receive_json_from()
+        self.assertIsNone(event["message"]["reply_to"])
+        await ca.disconnect()
+
 
 
 def test_pagination_has_no_overlap(self):

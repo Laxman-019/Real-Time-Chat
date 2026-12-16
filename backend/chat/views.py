@@ -18,7 +18,7 @@ from .notify import (
     notify_read_receipt, notify_room_created, notify_room_read,
 )
 from .serializers import CreateGroupSerializer, MessageSerializer, RoomSerializer
-from .services import unread_count_for
+from .services import resolve_reply, unread_count_for
 from .uploads import validate_attachment
 
 
@@ -118,7 +118,7 @@ class MessageListView(generics.ListAPIView):
 
     def get_queryset(self):
         room = get_object_or_404(my_rooms(self.request.user), id=self.kwargs["room_id"])
-        return room.messages.select_related("sender").order_by("-timestamp", "-id")
+        return room.messages.select_related("sender", "reply_to__sender").order_by("-timestamp", "-id")
 
 
 class MarkReadView(APIView):
@@ -230,6 +230,7 @@ class MessageUploadView(APIView):
             attachment_name=os.path.basename(upload.name)[:255],
             attachment_type=content_type,
             attachment_size=upload.size,
+            reply_to=resolve_reply(room.id, request.data.get("reply_to")),
         )
         notify_message_created(message)
         return Response(MessageSerializer(message).data, status=201)

@@ -1,3 +1,6 @@
+from .notify import serialize_message
+from .services import resolve_reply
+
 import json
 import time
 from collections import deque
@@ -39,7 +42,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
 
         await self.channel_layer.group_add(self.group_name, self.channel_name)
         await self.accept()
-        
+
     async def message_edited(self, event):
         await self.send(text_data=json.dumps({
             "type": "message_edited",
@@ -64,6 +67,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
 
         text = data.get("text", "")
         text = text.strip() if isinstance(text, str) else ""
+        reply_to = data.get("reply_to")
 
         if not text:
             return await self.send_error("Message cannot be empty.")
@@ -74,7 +78,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
         if not await self.is_member():
             return await self.close()
 
-        message, member_ids = await self.save_message(text)
+        message, member_ids = await self.save_message(text, reply_to)
 
         await self.channel_layer.group_send(
             self.group_name, {"type": "chat.message", "message": message}
@@ -123,7 +127,6 @@ class ChatConsumer(AsyncWebsocketConsumer):
             "message_id": event["message_id"],
         }))
 
-
     async def read_receipt(self, event):
         await self.send(text_data=json.dumps({
             "type": "read_receipt",
@@ -131,7 +134,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
             "user_id": event["user_id"],
             "last_read_id": event["last_read_id"],
         }))
-        
+
     async def send_error(self, detail):
         await self.send(text_data=json.dumps({"type": "error", "detail": detail}))
 
@@ -140,29 +143,17 @@ class ChatConsumer(AsyncWebsocketConsumer):
         return Room.objects.filter(id=self.room_id, members=self.user).exists()
 
     @database_sync_to_async
-    def save_message(self, text):
-        msg = Message.objects.create(room_id=self.room_id, sender=self.user, text=text)
+    def save_message(self, text, reply_to=None):
+        msg = Message.objects.create(
+            room_id=self.room_id,
+            sender=self.user,
+            text=text,
+            reply_to=resolve_reply(self.room_id, reply_to),
+        )
         member_ids = list(
             User.objects.filter(chat_rooms__id=self.room_id).values_list("id", flat=True)
         )
-        message = {
-            "id": msg.id,
-            "room": msg.room_id,
-            "sender": {
-                "id": self.user.id,
-                "username": self.user.username,
-                "email": self.user.email,
-            },
-            "text": msg.text,
-            "timestamp": msg.timestamp.isoformat(),
-            "edited_at": None,
-            "is_deleted": False,
-            "attachment_url": None,
-            "attachment_name": "",
-            "attachment_type": "",
-            "attachment_size": None,
-        }
-        return message, member_ids
+        return serialize_message(msg), member_ids
 
 
 class UserConsumer(AsyncWebsocketConsumer):

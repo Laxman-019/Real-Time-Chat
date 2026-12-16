@@ -11,6 +11,10 @@ from channels.layers import get_channel_layer
 logger = logging.getLogger(__name__)
 
 
+def serialize_message(message):
+    return json.loads(JSONRenderer().render(MessageSerializer(message).data))
+
+
 def _send_group(group, event):
     try:
         async_to_sync(get_channel_layer().group_send)(group, event)
