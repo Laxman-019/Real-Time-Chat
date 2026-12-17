@@ -71,3 +71,23 @@ class RoomRead(models.Model):
 
     def __str__(self):
         return f"{self.user} read up to #{self.last_read_id} in room {self.room_id}"
+    
+
+class Reaction(models.Model):
+    message = models.ForeignKey(Message, on_delete=models.CASCADE, related_name="reactions")
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="reactions"
+    )
+    emoji = models.CharField(max_length=16)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["message", "user"], name="one_reaction_per_user_per_message"
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.user} reacted {self.emoji} to #{self.message_id}"

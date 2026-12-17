@@ -4,7 +4,7 @@ from rest_framework import serializers
 from users.serializers import MemberSerializer, UserSerializer
 
 from .models import Message, Room
-from .services import unread_count_for
+from .services import summarize_reactions, unread_count_for
 
 
 class MessageSerializer(serializers.ModelSerializer):
@@ -12,13 +12,14 @@ class MessageSerializer(serializers.ModelSerializer):
     is_deleted = serializers.SerializerMethodField()
     attachment_url = serializers.SerializerMethodField()
     reply_to = serializers.SerializerMethodField()
+    reactions = serializers.SerializerMethodField()
 
     class Meta:
         model = Message
         fields = (
             "id", "room", "sender", "text", "timestamp", "edited_at", "is_deleted",
             "attachment_url", "attachment_name", "attachment_type", "attachment_size",
-            "reply_to",
+            "reply_to", "reactions",
         )
         read_only_fields = fields
 
@@ -52,6 +53,10 @@ class MessageSerializer(serializers.ModelSerializer):
             data["attachment_type"] = ""
             data["attachment_size"] = None
         return data
+    def get_reactions(self, obj):
+        if obj.deleted_at is not None:
+            return []
+        return summarize_reactions(obj.reactions.all())
     
 
 class RoomSerializer(serializers.ModelSerializer):

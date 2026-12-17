@@ -238,6 +238,26 @@ class ChatAPITests(APITestCase):
         data = self.client.get(f"/api/chat/rooms/{room.id}/").data
         self.assertNotIn(str(self.b.id), data["read_state"])
 
+    def test_reaction_toggle_and_replace(self):
+        room = self._room_with(self.a, self.b)
+        msg = Message.objects.create(room=room, sender=self.a, text="hi")
+        url = f"/api/chat/messages/{msg.id}/react/"
+
+        self.client.force_authenticate(self.b)
+        res = self.client.post(url, {"emoji": "👍"}, format="json")
+        self.assertEqual(res.data["reactions"], [{"emoji": "👍", "count": 1, "user_ids": [self.b.id]}])
+
+        res = self.client.post(url, {"emoji": "😂"}, format="json")
+        self.assertEqual([r["emoji"] for r in res.data["reactions"]], ["😂"])
+
+        res = self.client.post(url, {"emoji": "😂"}, format="json")
+        self.assertEqual(res.data["reactions"], [])
+
+        self.assertEqual(self.client.post(url, {"emoji": "nope"}, format="json").status_code, 400)
+
+        self.client.force_authenticate(self.c)
+        self.assertEqual(self.client.post(url, {"emoji": "👍"}, format="json").status_code, 404)
+
 class ChatConsumerTests(TransactionTestCase):
     def setUp(self):
         self.a = User.objects.create_user("a", password="Test@12345")
