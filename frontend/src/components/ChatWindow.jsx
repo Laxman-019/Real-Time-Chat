@@ -2,7 +2,7 @@ import {
   Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
 } from "react";
 import {
-  deleteMessage, editMessage, fetchMessages, fetchRoom, markRead, uploadAttachment,
+  deleteMessage, editMessage, fetchMessages, fetchRoom, markRead, reactToMessage, uploadAttachment,
 } from "../api/chat";
 import { ALLOWED_TYPES, MAX_BYTES, formatSize } from "../utils/media";
 import useChatSocket from "../hooks/useChatSocket";
@@ -123,6 +123,10 @@ export default function ChatWindow({
             ? { ...prev, [event.user_id]: event.last_read_id }
             : prev;
         });
+      } else if (event.type === "message_reacted") {
+        setMessages((prev) =>
+          prev.map((m) => (m.id === event.message_id ? { ...m, reactions: event.reactions } : m))
+        );
       } else if (event.type === "error") {
         setError(event.detail);
       }
@@ -441,6 +445,16 @@ export default function ChatWindow({
     }
   };
 
+  const handleReact = async (message, emoji) => {
+    try {
+      const updated = await reactToMessage(message.id, emoji);
+      addMessages([updated]);   // the socket event carries the same data; merging by id is harmless
+      setError("");
+    } catch {
+      setError("Could not react to the message.");
+    }
+  };
+
   const topStrip = loading
     ? "Loading messages..."
     : loadingOlder
@@ -519,6 +533,7 @@ export default function ChatWindow({
                   showSeenLabel={room.is_group && m.id === lastMineId}
                   onDelete={handleDelete}
                   onEdit={handleEdit}
+                  onReact={handleReact}
                   onReply={(msg) => {
                     setReplyTo(msg);
                     inputRef.current?.focus();

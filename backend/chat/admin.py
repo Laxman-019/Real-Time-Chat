@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import Room, Message, RoomRead
+from .models import Room, Message, RoomRead, Reaction
 
 
 
@@ -22,3 +22,7 @@ class MessageAdmin(admin.ModelAdmin):
 @admin.register(RoomRead)
 class RoomReadAdmin(admin.ModelAdmin):
     list_display = ("user", "room", "last_read_id", "updated_at")
+    
+@admin.register(Reaction)
+class ReactionAdmin(admin.ModelAdmin):
+    list_display = ("message", "user", "emoji", "created_at")

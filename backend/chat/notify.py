@@ -65,3 +65,10 @@ def notify_message_created(message):
     _send_group(f"chat_{message.room_id}", {"type": "chat.message", "message": data})
     for user_id in message.room.members.values_list("id", flat=True):
         _send_group(f"user_{user_id}", {"type": "room.update", "message": data})
+        
+def notify_message_reacted(message):
+    data = serialize_message(message)
+    _send_group(
+        f"chat_{message.room_id}",
+        {"type": "message.reacted", "message_id": message.id, "reactions": data["reactions"]},
+    )

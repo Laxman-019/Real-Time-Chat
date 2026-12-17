@@ -46,3 +46,6 @@ export const fetchSettings = () => api.get("/auth/settings/").then((r) => r.data
 
 export const updateSettings = (patch) =>
   api.patch("/auth/settings/", patch).then((r) => r.data);
+
+export const reactToMessage = (messageId, emoji) =>
+  api.post(`/chat/messages/${messageId}/react/`, { emoji }).then((r) => r.data);

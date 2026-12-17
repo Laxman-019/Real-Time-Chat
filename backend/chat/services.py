@@ -22,3 +22,12 @@ def resolve_reply(room_id, raw_id):
     return Message.objects.filter(
         id=reply_id, room_id=room_id, deleted_at__isnull=True
     ).first()
+    
+def summarize_reactions(reactions):
+    grouped = {}
+    for r in reactions:
+        grouped.setdefault(r.emoji, []).append(r.user_id)
+    return [
+        {"emoji": emoji, "count": len(ids), "user_ids": ids}
+        for emoji, ids in grouped.items()
+    ]
