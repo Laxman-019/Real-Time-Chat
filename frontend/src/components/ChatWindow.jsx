@@ -10,6 +10,7 @@ import { dayKey, dayLabel, lastSeenLabel } from "../utils/dates";
 import EmojiPicker from "./EmojiPicker";
 import Avatar from "./Avatar";
 import MessageBubble from "./MessageBubble";
+import GroupInfoModal from "./GroupInfoModal";
 import { isRoomOnline } from "../utils/rooms";
 
 const NEAR_BOTTOM_PX = 120;
@@ -36,6 +37,7 @@ export default function ChatWindow({
   const [progress, setProgress] = useState(0);
   const [showEmoji, setShowEmoji] = useState(false);
   const [replyTo, setReplyTo] = useState(null);
+  const [showInfo, setShowInfo] = useState(false);
   const fileInputRef = useRef(null);
 
   const listRef = useRef(null);
@@ -473,7 +475,7 @@ export default function ChatWindow({
 
   let lastMineId = 0;
   for (let i = messages.length - 1; i >= 0; i--) {
-    if (messages[i].sender.id === user.id && !messages[i].is_deleted) {
+    if (messages[i].sender.id === user.id && !messages[i].is_deleted && !messages[i].is_system) {
       lastMineId = messages[i].id;
       break;
     }
@@ -485,10 +487,14 @@ export default function ChatWindow({
       <div className="p-4 flex items-center gap-3 border-b border-gray-700">
         <button onClick={onBack} className="md:hidden text-xl pr-1" aria-label="Back">←</button>
         <Avatar name={room.display_name || "?"} online={isRoomOnline(room, user.id, onlineIds)} />
-        <div>
+        <button
+          type="button"
+          onClick={() => room.is_group && setShowInfo(true)}
+          className={`text-left ${room.is_group ? "cursor-pointer hover:opacity-80" : "cursor-default"}`}
+        >
           <p className="font-semibold">{room.display_name}</p>
           <p className="text-xs text-gray-400">{subtitle}</p>
-        </div>
+        </button>
       </div>
 
       {status !== "open" && (
@@ -512,8 +518,9 @@ export default function ChatWindow({
           {messages.map((m, i) => {
             const prev = messages[i - 1];
             const newDay = !prev || dayKey(prev.timestamp) !== dayKey(m.timestamp);
+            const prevBubble = prev && !prev.is_system ? prev : null;
             const showSender =
-              room.is_group && (newDay || prev.sender.id !== m.sender.id);
+              room.is_group && (newDay || !prevBubble || prevBubble.sender.id !== m.sender.id);
 
             return (
               <Fragment key={m.id}>
@@ -524,23 +531,31 @@ export default function ChatWindow({
                     </span>
                   </div>
                 )}
-                <MessageBubble
-                  message={m}
-                  isMine={m.sender.id === user.id}
-                  myId={user.id}
-                  showSender={showSender}
-                  seenBy={m.sender.id === user.id && !m.is_deleted ? seenByFor(m.id) : null}
-                  showSeenLabel={room.is_group && m.id === lastMineId}
-                  onDelete={handleDelete}
-                  onEdit={handleEdit}
-                  onReact={handleReact}
-                  onReply={(msg) => {
-                    setReplyTo(msg);
-                    inputRef.current?.focus();
-                  }}
-                  onJumpTo={jumpToMessage}
-                  onMediaLoad={handleMediaLoad}
-                />
+                {m.is_system ? (
+                  <div className="flex justify-center py-1">
+                    <span className="text-xs text-gray-400 bg-gray-800/60 px-3 py-1 rounded-full">
+                      {m.text}
+                    </span>
+                  </div>
+                ) : (
+                  <MessageBubble
+                    message={m}
+                    isMine={m.sender.id === user.id}
+                    myId={user.id}
+                    showSender={showSender}
+                    seenBy={m.sender.id === user.id && !m.is_deleted ? seenByFor(m.id) : null}
+                    showSeenLabel={room.is_group && m.id === lastMineId}
+                    onDelete={handleDelete}
+                    onEdit={handleEdit}
+                    onReact={handleReact}
+                    onReply={(msg) => {
+                      setReplyTo(msg);
+                      inputRef.current?.focus();
+                    }}
+                    onJumpTo={jumpToMessage}
+                    onMediaLoad={handleMediaLoad}
+                  />
+                )}
               </Fragment>
             );
           })}
@@ -665,6 +680,17 @@ export default function ChatWindow({
           {uploading ? "..." : "Send"}
         </button>
       </div>
+
+      {showInfo && (
+        <GroupInfoModal
+          room={room}
+          user={user}
+          onlineIds={onlineIds}
+          onClose={() => setShowInfo(false)}
+          onRoomChanged={onRoomChanged}
+          onLeft={onLeft}
+        />
+      )}
     </div>
   );
 }

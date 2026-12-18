@@ -49,6 +49,12 @@ class ChatConsumer(AsyncWebsocketConsumer):
             "message": event["message"],
         }))
 
+    async def member_removed(self, event):
+        # Close the live room socket of a removed member so they stop
+        # receiving messages for this room.
+        if event["user_id"] == self.user.id:
+            await self.close()
+
     async def disconnect(self, close_code):
         if hasattr(self, "group_name"):
             await self.channel_layer.group_discard(self.group_name, self.channel_name)
@@ -229,6 +235,19 @@ class UserConsumer(AsyncWebsocketConsumer):
             "type": "room_message_deleted",
             "room_id": event["room"],
             "message_id": event["message_id"],
+        }))
+
+    async def room_updated(self, event):
+        await self.send(text_data=json.dumps({"type": "room_updated", "room_id": event["room_id"]}))
+
+    async def room_removed(self, event):
+        await self.send(text_data=json.dumps({"type": "room_removed", "room_id": event["room_id"]}))
+
+    async def room_message_edited(self, event):
+        # Leftover fix: edit notifications were being sent with no handler.
+        await self.send(text_data=json.dumps({
+            "type": "room_message_edited",
+            "message": event["message"],
         }))
 
     async def send_snapshot(self):

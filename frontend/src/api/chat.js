@@ -49,3 +49,15 @@ export const updateSettings = (patch) =>
 
 export const reactToMessage = (messageId, emoji) =>
   api.post(`/chat/messages/${messageId}/react/`, { emoji }).then((r) => r.data);
+
+
+export const renameGroup = (roomId, name) =>
+  api.patch(`/chat/rooms/${roomId}/rename/`, { name }).then((r) => r.data);
+
+export const addGroupMembers = (roomId, userIds) =>
+  api.post(`/chat/rooms/${roomId}/members/`, { user_ids: userIds }).then((r) => r.data);
+
+export const removeGroupMember = (roomId, userId) =>
+  api.delete(`/chat/rooms/${roomId}/members/${userId}/`).then((r) => r.data);
+
+export const leaveGroup = (roomId) => api.post(`/chat/rooms/${roomId}/leave/`);

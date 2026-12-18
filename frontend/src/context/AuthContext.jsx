@@ -1,20 +1,15 @@
-import { createContext, useContext, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import axios from "axios";
 import { api, BASE_URL } from "../api/axios";
-
-const AuthContext = createContext(null);
-export const useAuth = () => useContext(AuthContext);
+import { AuthContext } from "./auth";
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(true);
-
+  // Only "loading" if there is a token to verify
+  const [loading, setLoading] = useState(() => Boolean(localStorage.getItem("access")));
 
   useEffect(() => {
-    if (!localStorage.getItem("access")) {
-      setLoading(false);
-      return;
-    }
+    if (!localStorage.getItem("access")) return;
     api.get("/auth/me/")
       .then((res) => setUser(res.data))
       .catch(() => {})

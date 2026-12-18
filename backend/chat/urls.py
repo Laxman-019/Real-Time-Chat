@@ -1,6 +1,10 @@
 from django.urls import path
 from .views_react import ReactView
 
+from .views_groups import (
+    GroupLeaveView, GroupMemberDetailView, GroupMembersView, GroupRenameView,
+)
+
 from .views import (
     MessageListView,
     PrivateRoomView,
@@ -20,4 +24,8 @@ urlpatterns = [
     path("messages/<int:pk>/", MessageDeleteView.as_view()),
     path("rooms/<int:room_id>/upload/", MessageUploadView.as_view()),
     path("messages/<int:pk>/react/", ReactView.as_view()),
+    path("rooms/<int:room_id>/rename/", GroupRenameView.as_view()),
+    path("rooms/<int:room_id>/members/", GroupMembersView.as_view()),
+    path("rooms/<int:room_id>/members/<int:user_id>/", GroupMemberDetailView.as_view()),
+    path("rooms/<int:room_id>/leave/", GroupLeaveView.as_view()),
 ]

@@ -72,3 +72,14 @@ def notify_message_reacted(message):
         f"chat_{message.room_id}",
         {"type": "message.reacted", "message_id": message.id, "reactions": data["reactions"]},
     )
+
+
+def notify_room_updated(room):
+    """Tell every current member's client to re-fetch this room (rename, members changed)."""
+    for user_id in room.members.values_list("id", flat=True):
+        _send_group(f"user_{user_id}", {"type": "room.updated", "room_id": room.id})
+
+
+def notify_member_removed(room_id, user_id):
+    _send_group(f"user_{user_id}", {"type": "room.removed", "room_id": room_id})
+    _send_group(f"chat_{room_id}", {"type": "member.removed", "user_id": user_id})
