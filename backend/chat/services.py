@@ -8,7 +8,11 @@ def unread_count_for(room, user):
         .first()
         or 0
     )
-    return room.messages.filter(id__gt=last_read).exclude(sender=user).count()
+    return (
+        room.messages.filter(id__gt=last_read, deleted_at__isnull=True, is_system=False)
+        .exclude(sender=user)
+        .count()
+    )
 
 
 def resolve_reply(room_id, raw_id):
@@ -20,7 +24,7 @@ def resolve_reply(room_id, raw_id):
     except (TypeError, ValueError):
         return None
     return Message.objects.filter(
-        id=reply_id, room_id=room_id, deleted_at__isnull=True
+        id=reply_id, room_id=room_id, deleted_at__isnull=True, is_system=False
     ).first()
     
 def summarize_reactions(reactions):

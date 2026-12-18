@@ -106,6 +106,8 @@ export default function Sidebar({
             ? "No messages yet"
             : last.is_deleted
             ? "This message was deleted"
+            : last.is_system
+            ? last.text
             : `${last.sender.id === user.id ? "You: " : ""}${lastBody}`;
 
           return (

@@ -49,6 +49,7 @@ class Message(models.Model):
     reply_to = models.ForeignKey(
         "self", null=True, blank=True, on_delete=models.SET_NULL, related_name="replies"
     )
+    is_system = models.BooleanField(default=False)
 
     class Meta:
         ordering = ["timestamp"]

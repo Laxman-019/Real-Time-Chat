@@ -3,7 +3,7 @@ import { fetchRoom, fetchRooms, fetchSettings, updateSettings } from "../api/cha
 import ChatWindow from "../components/ChatWindow";
 import NewChatModal from "../components/NewChatModal";
 import Sidebar from "../components/Sidebar";
-import { useAuth } from "../context/AuthContext";
+import { useAuth } from "../context/auth";
 import usePresence from "../hooks/usePresence";
 import {
   askPermission, getPermission, isMuted, playPing,
@@ -103,6 +103,20 @@ export default function Chat() {
     (event) => {
       if (event.type === "room_created") {
         ensureRoom(event.room_id);
+      } else if (event.type === "room_updated") {
+        fetchRoom(event.room_id)
+          .then((fresh) =>
+            setRooms((prev) =>
+              prev.some((r) => r.id === fresh.id)
+                ? prev.map((r) => (r.id === fresh.id ? fresh : r))
+                : [fresh, ...prev].sort(byRecent)
+            )
+          )
+          .catch(() => {});
+        snapshotRef.current();
+      } else if (event.type === "room_removed") {
+        setRooms((prev) => prev.filter((r) => r.id !== event.room_id));
+        setActiveId((cur) => (cur === event.room_id ? null : cur));
       } else if (event.type === "room_read") {
         setRooms((prev) =>
           prev.map((r) => (r.id === event.room_id ? { ...r, unread_count: event.unread_count } : r))
@@ -127,7 +141,7 @@ export default function Chat() {
         if (!room) {
           // Unknown room: its unread_count from the server already includes this message
           ensureRoom(msg.room).then((fetched) => {
-            if (fetched && !fromMe) announce(msg, fetched);
+            if (fetched && !fromMe && !msg.is_system) announce(msg, fetched);
           });
           return;
         }
@@ -138,14 +152,17 @@ export default function Chat() {
         setRooms((prev) => {
           const target = prev.find((r) => r.id === msg.room);
           if (!target) return prev;
-          const unread = fromMe || watching ? target.unread_count || 0 : (target.unread_count || 0) + 1;
+          const unread =
+            fromMe || watching || msg.is_system
+              ? target.unread_count || 0
+              : (target.unread_count || 0) + 1;
           return [
             { ...target, last_message: msg, unread_count: unread },
             ...prev.filter((r) => r.id !== msg.room),
           ];
         });
 
-        if (!fromMe) announce(msg, room);
+        if (!fromMe && !msg.is_system) announce(msg, room);
       }
     },
     [ensureRoom, announce, user.id]
@@ -173,6 +190,15 @@ export default function Chat() {
     setRooms((prev) =>
       prev.map((r) => (r.id === roomId ? { ...r, unread_count: unreadCount } : r))
     );
+  }, []);
+
+  const handleRoomChanged = useCallback((fresh) => {
+    setRooms((prev) => prev.map((r) => (r.id === fresh.id ? fresh : r)));
+  }, []);
+
+  const handleLeft = useCallback((roomId) => {
+    setRooms((prev) => prev.filter((r) => r.id !== roomId));
+    setActiveId(null);
   }, []);
 
   const handleRoomReady = (room) => {
@@ -243,6 +269,8 @@ export default function Chat() {
             onBack={() => setActiveId(null)}
             onNewMessage={handleNewMessage}
             onRead={handleRead}
+            onRoomChanged={handleRoomChanged}
+            onLeft={handleLeft}
           />
         ) : (
           <div className="flex-1 flex items-center justify-center text-gray-500">

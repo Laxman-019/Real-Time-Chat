@@ -33,6 +33,7 @@ def my_rooms(user):
             room=OuterRef("pk"),
             id__gt=OuterRef("last_read"),
             deleted_at__isnull=True,
+            is_system=False,
         )
         .exclude(sender=user)
         .order_by()

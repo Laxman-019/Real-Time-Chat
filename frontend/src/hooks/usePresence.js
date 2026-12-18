@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import useSocket from "./useSocket";
 
 const HEARTBEAT_MS = 30000;
+const NO_ONE = new Set();   // stable reference, so consumers don't re-render while disconnected
 
 export default function usePresence(onEvent) {
   const [onlineIds, setOnlineIds] = useState(() => new Set());
@@ -38,11 +39,12 @@ export default function usePresence(onEvent) {
     return () => clearInterval(id);
   }, [status, sendJson]);
 
-  useEffect(() => {
-    if (status !== "open") setOnlineIds(new Set());
-  }, [status]);
-
   const requestSnapshot = useCallback(() => sendJson({ type: "snapshot" }), [sendJson]);
 
-  return { onlineIds, lastSeen, requestSnapshot, status };
+  return {
+    onlineIds: status === "open" ? onlineIds : NO_ONE,
+    lastSeen,
+    requestSnapshot,
+    status,
+  };
 }

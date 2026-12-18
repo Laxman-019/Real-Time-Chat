@@ -258,6 +258,60 @@ class ChatAPITests(APITestCase):
         self.client.force_authenticate(self.c)
         self.assertEqual(self.client.post(url, {"emoji": "👍"}, format="json").status_code, 404)
 
+    def _group(self):
+        room = Room.objects.create(is_group=True, name="team", created_by=self.a)
+        room.members.add(self.a, self.b)
+        return room
+
+    def test_admin_can_rename_and_add_members(self):
+        room = self._group()
+        self.client.force_authenticate(self.a)
+        res = self.client.patch(f"/api/chat/rooms/{room.id}/rename/", {"name": "crew"}, format="json")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data["display_name"], "crew")
+
+        res = self.client.post(
+            f"/api/chat/rooms/{room.id}/members/", {"user_ids": [self.c.id]}, format="json"
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(len(res.data["members"]), 3)
+        self.assertEqual(Message.objects.filter(room=room, is_system=True).count(), 2)
+
+    def test_non_admin_cannot_manage_group(self):
+        room = self._group()
+        self.client.force_authenticate(self.b)
+        res = self.client.patch(f"/api/chat/rooms/{room.id}/rename/", {"name": "x"}, format="json")
+        self.assertEqual(res.status_code, 403)
+        res = self.client.post(
+            f"/api/chat/rooms/{room.id}/members/", {"user_ids": [self.c.id]}, format="json"
+        )
+        self.assertEqual(res.status_code, 403)
+
+    def test_admin_can_remove_member(self):
+        room = self._group()
+        self.client.force_authenticate(self.a)
+        res = self.client.delete(f"/api/chat/rooms/{room.id}/members/{self.b.id}/")
+        self.assertEqual(res.status_code, 200)
+        self.assertFalse(room.members.filter(id=self.b.id).exists())
+        self.assertEqual(
+            self.client.delete(f"/api/chat/rooms/{room.id}/members/{self.a.id}/").status_code, 400
+        )
+
+    def test_leaving_transfers_admin(self):
+        room = self._group()
+        self.client.force_authenticate(self.a)
+        self.assertEqual(self.client.post(f"/api/chat/rooms/{room.id}/leave/").status_code, 204)
+        room.refresh_from_db()
+        self.assertEqual(room.created_by_id, self.b.id)
+        self.assertFalse(room.members.filter(id=self.a.id).exists())
+
+    def test_system_messages_are_not_unread(self):
+        room = self._group()
+        self.client.force_authenticate(self.a)
+        self.client.patch(f"/api/chat/rooms/{room.id}/rename/", {"name": "crew"}, format="json")
+        self.client.force_authenticate(self.b)
+        self.assertEqual(self.client.get("/api/chat/rooms/").data[0]["unread_count"], 0)
+
 class ChatConsumerTests(TransactionTestCase):
     def setUp(self):
         self.a = User.objects.create_user("a", password="Test@12345")
