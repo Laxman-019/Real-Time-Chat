@@ -11,6 +11,7 @@ import EmojiPicker from "./EmojiPicker";
 import Avatar from "./Avatar";
 import MessageBubble from "./MessageBubble";
 import GroupInfoModal from "./GroupInfoModal";
+import ChatSearch from "./ChatSearch";
 import { isRoomOnline } from "../utils/rooms";
 
 const NEAR_BOTTOM_PX = 120;
@@ -38,6 +39,7 @@ export default function ChatWindow({
   const [showEmoji, setShowEmoji] = useState(false);
   const [replyTo, setReplyTo] = useState(null);
   const [showInfo, setShowInfo] = useState(false);
+  const [showSearch, setShowSearch] = useState(false);
   const fileInputRef = useRef(null);
 
   const listRef = useRef(null);
@@ -495,7 +497,26 @@ export default function ChatWindow({
           <p className="font-semibold">{room.display_name}</p>
           <p className="text-xs text-gray-400">{subtitle}</p>
         </button>
+        <button
+          onClick={() => setShowSearch((v) => !v)}
+          aria-label="Search messages"
+          title="Search"
+          className="ml-auto px-2 py-1 rounded hover:bg-gray-800"
+        >
+          🔍
+        </button>
       </div>
+
+      {showSearch && (
+        <ChatSearch
+          roomId={room.id}
+          onClose={() => setShowSearch(false)}
+          onPick={(id) => {
+            setShowSearch(false);
+            jumpToMessage(id);
+          }}
+        />
+      )}
 
       {status !== "open" && (
         <div className="px-4 py-1 text-xs bg-yellow-600/30 text-yellow-300">

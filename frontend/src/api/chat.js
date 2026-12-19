@@ -61,3 +61,6 @@ export const removeGroupMember = (roomId, userId) =>
   api.delete(`/chat/rooms/${roomId}/members/${userId}/`).then((r) => r.data);
 
 export const leaveGroup = (roomId) => api.post(`/chat/rooms/${roomId}/leave/`);
+
+export const searchMessages = (roomId, q) =>
+  api.get(`/chat/rooms/${roomId}/search/`, { params: { q } }).then((r) => r.data);

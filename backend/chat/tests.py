@@ -312,6 +312,23 @@ class ChatAPITests(APITestCase):
         self.client.force_authenticate(self.b)
         self.assertEqual(self.client.get("/api/chat/rooms/").data[0]["unread_count"], 0)
 
+    def test_search_finds_only_visible_matching_messages(self):
+        room = self._room_with(self.a, self.b)
+        Message.objects.create(room=room, sender=self.a, text="Pizza tonight?")
+        gone = Message.objects.create(room=room, sender=self.a, text="pizza deleted")
+        Message.objects.create(room=room, sender=self.b, text="hello")
+        self.client.force_authenticate(self.a)
+        self.client.delete(f"/api/chat/messages/{gone.id}/")
+
+        url = f"/api/chat/rooms/{room.id}/search/"
+        res = self.client.get(url, {"q": "PIZZA"})
+        self.assertEqual([m["text"] for m in res.data["results"]], ["Pizza tonight?"])
+        self.assertEqual(self.client.get(url, {"q": "p"}).data["results"], [])
+
+        self.client.force_authenticate(self.c)
+        self.assertEqual(self.client.get(url, {"q": "pizza"}).status_code, 404)
+
+
 class ChatConsumerTests(TransactionTestCase):
     def setUp(self):
         self.a = User.objects.create_user("a", password="Test@12345")
