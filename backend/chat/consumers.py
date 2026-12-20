@@ -1,5 +1,5 @@
 from .notify import serialize_message
-from .services import resolve_reply
+from .services import resolve_reply, save_mentions
 
 import json
 import time
@@ -156,6 +156,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
             text=text,
             reply_to=resolve_reply(self.room_id, reply_to),
         )
+        save_mentions(msg)
         member_ids = list(
             User.objects.filter(chat_rooms__id=self.room_id).values_list("id", flat=True)
         )

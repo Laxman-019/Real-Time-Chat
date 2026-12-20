@@ -13,13 +13,14 @@ class MessageSerializer(serializers.ModelSerializer):
     attachment_url = serializers.SerializerMethodField()
     reply_to = serializers.SerializerMethodField()
     reactions = serializers.SerializerMethodField()
+    mentions = serializers.SerializerMethodField()
 
     class Meta:
         model = Message
         fields = (
             "id", "room", "sender", "text", "timestamp", "edited_at", "is_deleted",
             "attachment_url", "attachment_name", "attachment_type", "attachment_size",
-            "reply_to", "reactions",
+            "reply_to", "reactions", "is_system", "mentions",
         )
         read_only_fields = fields
 
@@ -53,11 +54,17 @@ class MessageSerializer(serializers.ModelSerializer):
             data["attachment_type"] = ""
             data["attachment_size"] = None
         return data
+
     def get_reactions(self, obj):
         if obj.deleted_at is not None:
             return []
         return summarize_reactions(obj.reactions.all())
-    
+
+    def get_mentions(self, obj):
+        if obj.deleted_at is not None:
+            return []
+        return [{"id": u.id, "username": u.username} for u in obj.mentions.all()]
+
 
 class RoomSerializer(serializers.ModelSerializer):
     members = MemberSerializer(many=True, read_only=True)
@@ -65,13 +72,14 @@ class RoomSerializer(serializers.ModelSerializer):
     last_message = serializers.SerializerMethodField()
     unread_count = serializers.SerializerMethodField()
     read_state = serializers.SerializerMethodField()
+    has_mention = serializers.SerializerMethodField()
 
     class Meta:
         model = Room
         fields = (
             "id", "name", "is_group", "members",
             "display_name", "last_message", "unread_count",
-            "read_state", "created_at",
+            "read_state", "created_at", "has_mention",
         )
 
     def get_display_name(self, obj):
@@ -107,6 +115,9 @@ class RoomSerializer(serializers.ModelSerializer):
             if profile is None or profile.send_receipts:
                 state[str(r.user_id)] = r.last_read_id
         return state
+
+    def get_has_mention(self, obj):
+        return bool(getattr(obj, "has_mention", False))
 
 
 class CreateGroupSerializer(serializers.Serializer):

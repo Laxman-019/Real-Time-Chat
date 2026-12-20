@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { QUICK_REACTIONS } from "../utils/reactions";
 import { formatSize, mediaUrl } from "../utils/media";
+import MessageText from "./MessageText";
 
 export default function MessageBubble({
   message, isMine, myId, showSender, onDelete, onEdit, onReply, onReact, onJumpTo,
@@ -204,7 +205,11 @@ export default function MessageBubble({
           ) : (
             (deleted || message.text) && (
               <p className="whitespace-pre-wrap break-words">
-                {deleted ? "This message was deleted" : message.text}
+                {deleted ? (
+                  "This message was deleted"
+                ) : (
+                  <MessageText text={message.text} mentions={message.mentions} myId={myId} />
+                )}
               </p>
             )
           )}

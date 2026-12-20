@@ -33,7 +33,7 @@ class ReactView(APIView):
 
         fresh = (
             Message.objects.select_related("sender", "reply_to__sender")
-            .prefetch_related("reactions")
+            .prefetch_related("reactions", "mentions")
             .get(pk=pk)
         )
         notify_message_reacted(fresh)

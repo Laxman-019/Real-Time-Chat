@@ -127,6 +127,14 @@ export default function Sidebar({
                   {preview}
                 </p>
               </div>
+              {room.has_mention && unread > 0 && (
+                <span
+                  title="You were mentioned"
+                  className="shrink-0 w-5 h-5 rounded-full bg-yellow-500 text-black text-xs font-bold flex items-center justify-center"
+                >
+                  @
+                </span>
+              )}
               {unread > 0 && (
                 <span className="shrink-0 min-w-5 h-5 px-1.5 rounded-full bg-blue-600 text-xs font-semibold flex items-center justify-center">
                   {unread > 99 ? "99+" : unread}
