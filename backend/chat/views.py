@@ -1,7 +1,7 @@
 import os
 
 from django.contrib.auth.models import User
-from django.db.models import Count, IntegerField, Max, OuterRef, Subquery
+from django.db.models import Count, Exists, IntegerField, Max, OuterRef, Subquery
 from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -18,7 +18,7 @@ from .notify import (
     notify_read_receipt, notify_room_created, notify_room_read,
 )
 from .serializers import CreateGroupSerializer, MessageSerializer, RoomSerializer
-from .services import resolve_reply, unread_count_for
+from .services import has_unread_mention, resolve_reply, save_mentions, unread_count_for
 from .uploads import validate_attachment
 
 
@@ -42,10 +42,18 @@ def my_rooms(user):
         .values("c")
     )
 
+    mention = Message.objects.filter(
+        room=OuterRef("pk"),
+        id__gt=OuterRef("last_read"),
+        deleted_at__isnull=True,
+        mentions=user,
+    ).exclude(sender=user)
+
     return (
         Room.objects.filter(members=user)
         .annotate(last_read=Coalesce(Subquery(last_read), 0, output_field=IntegerField()))
         .annotate(unread_count=Coalesce(Subquery(unread), 0, output_field=IntegerField()))
+        .annotate(has_mention=Exists(mention))
         .prefetch_related("members__profile", "reads__user__profile")
     )
 
@@ -121,7 +129,7 @@ class MessageListView(generics.ListAPIView):
         room = get_object_or_404(my_rooms(self.request.user), id=self.kwargs["room_id"])
         return (
             room.messages.select_related("sender", "reply_to__sender")
-            .prefetch_related("reactions")
+            .prefetch_related("reactions", "mentions")
             .order_by("-timestamp", "-id")
         )
 
@@ -150,7 +158,11 @@ class MarkReadView(APIView):
         profile = getattr(request.user, "profile", None)
         if moved and (profile is None or profile.send_receipts):
             notify_read_receipt(request.user, room.id, target)   # tell the room
-        return Response({"room_id": room.id, "unread_count": unread})
+        return Response({
+            "room_id": room.id,
+            "unread_count": unread,
+            "has_mention": has_unread_mention(room, request.user),
+        })
 
 
 class MessageDeleteView(APIView):
@@ -200,6 +212,7 @@ class MessageDeleteView(APIView):
             message.text = text
             message.edited_at = timezone.now()
             message.save(update_fields=["text", "edited_at"])
+            save_mentions(message)
             notify_message_edited(message)
 
         return Response(MessageSerializer(message).data)
@@ -237,5 +250,6 @@ class MessageUploadView(APIView):
             attachment_size=upload.size,
             reply_to=resolve_reply(room.id, request.data.get("reply_to")),
         )
+        save_mentions(message)
         notify_message_created(message)
         return Response(MessageSerializer(message).data, status=201)

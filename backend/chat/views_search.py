@@ -20,5 +20,6 @@ class MessageSearchView(APIView):
             .select_related("sender", "reply_to__sender")
             .prefetch_related("reactions")
             .order_by("-timestamp", "-id")[:30]
+            .prefetch_related("reactions", "mentions")
         )
         return Response({"results": MessageSerializer(matches, many=True).data})

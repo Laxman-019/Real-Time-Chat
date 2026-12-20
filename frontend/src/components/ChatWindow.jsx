@@ -40,6 +40,7 @@ export default function ChatWindow({
   const [replyTo, setReplyTo] = useState(null);
   const [showInfo, setShowInfo] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
+  const [mention, setMention] = useState(null);   // { start, query, index } while typing "@..."
   const fileInputRef = useRef(null);
 
   const listRef = useRef(null);
@@ -279,7 +280,7 @@ export default function ChatWindow({
 
       lastMarkedRef.current = latestId;
       markRead(room.id, latestId)
-        .then((data) => onRead(room.id, data.unread_count))
+        .then((data) => onRead(room.id, data.unread_count, data.has_mention))
         .catch(() => {
           lastMarkedRef.current = 0;
         });
@@ -300,6 +301,36 @@ export default function ChatWindow({
     el.style.height = `${Math.min(el.scrollHeight, 128)}px`;
   }, [text]);
 
+  const mentionCandidates = mention
+    ? room.members
+        .filter(
+          (m) =>
+            m.id !== user.id && m.username.toLowerCase().includes(mention.query.toLowerCase())
+        )
+        .slice(0, 5)
+    : [];
+
+  const updateMention = (value, caret) => {
+    if (!room.is_group) return;
+    const match = value.slice(0, caret).match(/(?:^|\s)@([^\s@]*)$/);
+    setMention(
+      match ? { start: caret - match[1].length - 1, query: match[1], index: 0 } : null
+    );
+  };
+
+  const pickMention = (member) => {
+    const el = inputRef.current;
+    const caret = el?.selectionStart ?? text.length;
+    const start = mention.start;
+    const insert = `@${member.username} `;
+    setText((text.slice(0, start) + insert + text.slice(caret)).slice(0, 2000));
+    setMention(null);
+    requestAnimationFrame(() => {
+      el?.focus();
+      el?.setSelectionRange(start + insert.length, start + insert.length);
+    });
+  };
+
   const submit = () => {
     if (uploading) return;
     if (pendingFile) {
@@ -311,6 +342,7 @@ export default function ChatWindow({
     if (!trimmed) return;
     if (send(trimmed, replyTo?.id)) {
       setText("");
+      setMention(null);
       setReplyTo(null);
       lastTypingSent.current = 0;
       setError("");
@@ -321,6 +353,29 @@ export default function ChatWindow({
   };
 
   const handleKeyDown = (e) => {
+    if (mention && mentionCandidates.length > 0 && !e.nativeEvent.isComposing) {
+      const count = mentionCandidates.length;
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setMention({ ...mention, index: (mention.index + 1) % count });
+        return;
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setMention({ ...mention, index: (mention.index - 1 + count) % count });
+        return;
+      }
+      if (e.key === "Enter" || e.key === "Tab") {
+        e.preventDefault();
+        pickMention(mentionCandidates[mention.index]);
+        return;
+      }
+      if (e.key === "Escape") {
+        setMention(null);
+        return;
+      }
+    }
+
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       submit();
@@ -330,6 +385,7 @@ export default function ChatWindow({
   const handleChange = (e) => {
     const value = e.target.value;
     setText(value);
+    updateMention(value, e.target.selectionStart);
 
     if (value.trim() && Date.now() - lastTypingSent.current > 2000) {
       lastTypingSent.current = Date.now();
@@ -649,6 +705,31 @@ export default function ChatWindow({
       <div className={`relative p-3 flex items-end gap-2 ${pendingFile || replyTo ? "" : "border-t border-gray-700"}`}>
         {showEmoji && (
           <EmojiPicker onPick={insertEmoji} onClose={() => setShowEmoji(false)} />
+        )}
+        {mention && mentionCandidates.length > 0 && (
+          <div
+            role="listbox"
+            className="absolute bottom-full left-3 mb-2 z-20 w-64 rounded-xl bg-gray-800 border border-gray-700 shadow-xl overflow-hidden"
+          >
+            {mentionCandidates.map((m, i) => (
+              <button
+                key={m.id}
+                type="button"
+                role="option"
+                aria-selected={i === mention.index}
+                onMouseDown={(e) => {
+                  e.preventDefault();   // keep focus in the textarea
+                  pickMention(m);
+                }}
+                className={`w-full flex items-center gap-2 px-3 py-2 text-left ${
+                  i === mention.index ? "bg-gray-700" : "hover:bg-gray-700"
+                }`}
+              >
+                <Avatar name={m.username} size="w-6 h-6" />
+                <span className="truncate">{m.username}</span>
+              </button>
+            ))}
+          </div>
         )}
         <input
           ref={fileInputRef}

@@ -21,6 +21,7 @@ from django.test import TransactionTestCase, override_settings
 
 from asgiref.sync import sync_to_async
 from .notify import notify_room_created, notify_room_read
+from .services import save_mentions
 
 LOCAL_BACKENDS = dict(
     CHANNEL_LAYERS={"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}},
@@ -72,6 +73,32 @@ class ChatAPITests(APITestCase):
         room = Room.objects.create(is_group=len(users) > 2)
         room.members.add(*users)
         return room
+
+    def test_unread_mention_flag_and_mark_read_clears_it(self):
+        room = self._room_with(self.a, self.b)
+        msg = Message.objects.create(room=room, sender=self.a, text="hi @b")
+        save_mentions(msg)
+
+        self.client.force_authenticate(self.b)
+        self.assertTrue(self.client.get("/api/chat/rooms/").data[0]["has_mention"])
+        res = self.client.post(
+            f"/api/chat/rooms/{room.id}/read/", {"last_read_id": msg.id}, format="json"
+        )
+        self.assertFalse(res.data["has_mention"])
+        self.assertFalse(self.client.get("/api/chat/rooms/").data[0]["has_mention"])
+
+        self.client.force_authenticate(self.a)   # the sender is never flagged
+        self.assertFalse(self.client.get("/api/chat/rooms/").data[0]["has_mention"])
+
+    def test_editing_a_message_updates_its_mentions(self):
+        room = self._room_with(self.a, self.b)
+        msg = Message.objects.create(room=room, sender=self.a, text="hi @b")
+        save_mentions(msg)
+        self.client.force_authenticate(self.a)
+        res = self.client.patch(f"/api/chat/messages/{msg.id}/", {"text": "hi there"}, format="json")
+        self.assertEqual(res.data["mentions"], [])
+        res = self.client.patch(f"/api/chat/messages/{msg.id}/", {"text": "again @b"}, format="json")
+        self.assertEqual([m["username"] for m in res.data["mentions"]], ["b"])
 
     def test_unread_counts_exclude_own_messages(self):
         room = self._room_with(self.a, self.b)
@@ -499,6 +526,14 @@ class ChatConsumerTests(TransactionTestCase):
         await ca.send_json_to({"text": "sneaky", "reply_to": foreign.id})
         event = await ca.receive_json_from()
         self.assertIsNone(event["message"]["reply_to"])
+        await ca.disconnect()
+
+    async def test_mentions_are_saved_for_room_members_only(self):
+        ca = WebsocketCommunicator(application, self.url(self.a))
+        await ca.connect()
+        await ca.send_json_to({"text": "hey @b and @c and @nobody, mail a@b.com"})
+        event = await ca.receive_json_from()
+        self.assertEqual([m["username"] for m in event["message"]["mentions"]], ["b"])
         await ca.disconnect()
 
 

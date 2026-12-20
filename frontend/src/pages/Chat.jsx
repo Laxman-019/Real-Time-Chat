@@ -90,14 +90,19 @@ export default function Chat() {
         msg.text ||
         (msg.attachment_type?.startsWith("image/") ? "📷 Photo" : "📎 Attachment");
       const body = text.length > 100 ? `${text.slice(0, 100)}…` : text;
+      const mentioned = (msg.mentions || []).some((m) => m.id === user.id);
       showNotification({
-        title: room.is_group ? `${msg.sender.username} in ${room.display_name}` : msg.sender.username,
+        title: mentioned
+          ? `${msg.sender.username} mentioned you in ${room.display_name}`
+          : room.is_group
+          ? `${msg.sender.username} in ${room.display_name}`
+          : msg.sender.username,
         body,
         tag: `room-${room.id}`,
         onClick: () => setActiveId(room.id),
       });
     }
-  }, []);
+  }, [user.id]);
 
   const handleUserEvent = useCallback(
     (event) => {
@@ -119,7 +124,15 @@ export default function Chat() {
         setActiveId((cur) => (cur === event.room_id ? null : cur));
       } else if (event.type === "room_read") {
         setRooms((prev) =>
-          prev.map((r) => (r.id === event.room_id ? { ...r, unread_count: event.unread_count } : r))
+          prev.map((r) =>
+            r.id === event.room_id
+              ? {
+                  ...r,
+                  unread_count: event.unread_count,
+                  has_mention: event.unread_count > 0 ? r.has_mention : false,
+                }
+              : r
+          )
         );
       } else if (event.type === "room_message_deleted") {
         // Server is the source of truth for the new preview and unread count
@@ -148,6 +161,8 @@ export default function Chat() {
 
         const watching =
           activeIdRef.current === msg.room && document.visibilityState === "visible";
+        const mentionsMe =
+          !fromMe && !watching && (msg.mentions || []).some((m) => m.id === user.id);
 
         setRooms((prev) => {
           const target = prev.find((r) => r.id === msg.room);
@@ -157,7 +172,12 @@ export default function Chat() {
               ? target.unread_count || 0
               : (target.unread_count || 0) + 1;
           return [
-            { ...target, last_message: msg, unread_count: unread },
+            {
+              ...target,
+              last_message: msg,
+              unread_count: unread,
+              has_mention: Boolean(target.has_mention) || mentionsMe,
+            },
             ...prev.filter((r) => r.id !== msg.room),
           ];
         });
@@ -186,9 +206,17 @@ export default function Chat() {
     });
   }, []);
 
-  const handleRead = useCallback((roomId, unreadCount) => {
+  const handleRead = useCallback((roomId, unreadCount, hasMention) => {
     setRooms((prev) =>
-      prev.map((r) => (r.id === roomId ? { ...r, unread_count: unreadCount } : r))
+      prev.map((r) =>
+        r.id === roomId
+          ? {
+              ...r,
+              unread_count: unreadCount,
+              has_mention: hasMention ?? (unreadCount > 0 && r.has_mention),
+            }
+          : r
+      )
     );
   }, []);
 
