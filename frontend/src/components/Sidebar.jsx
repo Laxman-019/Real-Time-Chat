@@ -120,6 +120,7 @@ export default function Sidebar({
               <div className="flex-1 min-w-0">
                 <p className={`truncate ${unread > 0 ? "font-bold" : "font-medium"}`}>
                   {room.display_name}
+                  {room.is_muted && <span className="ml-1 text-xs text-gray-500">🔕</span>}
                 </p>
                 <p className={`text-sm truncate ${unread > 0 ? "text-gray-200" : "text-gray-400"}`}>
                   {preview}
@@ -134,7 +135,11 @@ export default function Sidebar({
                 </span>
               )}
               {unread > 0 && (
-                <span className="shrink-0 min-w-5 h-5 px-1.5 rounded-full bg-blue-600 text-xs font-semibold flex items-center justify-center">
+                <span
+                  className={`shrink-0 min-w-5 h-5 px-1.5 rounded-full text-xs font-semibold flex items-center justify-center ${
+                    room.is_muted ? "bg-gray-600" : "bg-blue-600"
+                  }`}
+                >
                   {unread > 99 ? "99+" : unread}
                 </span>
               )}

@@ -2,7 +2,7 @@ import {
   Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
 } from "react";
 import {
-  deleteMessage, editMessage, fetchMessages, fetchRoom, markRead, reactToMessage, uploadAttachment,
+  deleteMessage, editMessage, fetchMessages, fetchRoom, markRead, muteRoom, reactToMessage, uploadAttachment,
 } from "../api/chat";
 import { ALLOWED_TYPES, MAX_BYTES, attachmentLabel, formatDuration, formatSize } from "../utils/media";
 import useVoiceRecorder, { extensionFor, voiceSupported } from "../hooks/useVoiceRecorder";
@@ -19,7 +19,7 @@ const NEAR_BOTTOM_PX = 120;
 const TOP_TRIGGER_PX = 80;
 
 export default function ChatWindow({
-  room, user, onlineIds, lastSeen = {}, onBack, onNewMessage, onRead, onRoomChanged, onLeft,
+  room, user, onlineIds, lastSeen = {}, onBack, onNewMessage, onRead, onRoomChanged, onLeft, onMuteChange,
 }) {
   const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -546,6 +546,17 @@ export default function ChatWindow({
     }
   };
 
+  const toggleMute = async () => {
+    const next = !room.is_muted;
+    onMuteChange(room.id, next);   // optimistic; roll back if the server refuses
+    try {
+      await muteRoom(room.id, next);
+    } catch {
+      onMuteChange(room.id, !next);
+      setError("Could not change the mute setting.");
+    }
+  };
+
   const topStrip = loading
     ? "Loading messages..."
     : loadingOlder
@@ -591,6 +602,14 @@ export default function ChatWindow({
           className="ml-auto px-2 py-1 rounded hover:bg-gray-800"
         >
           🔍
+        </button>
+        <button
+          onClick={toggleMute}
+          aria-label={room.is_muted ? "Unmute chat" : "Mute chat"}
+          title={room.is_muted ? "Unmute notifications" : "Mute notifications"}
+          className="px-2 py-1 rounded hover:bg-gray-800"
+        >
+          {room.is_muted ? "🔕" : "🔔"}
         </button>
       </div>
 

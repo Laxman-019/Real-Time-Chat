@@ -355,6 +355,33 @@ class ChatAPITests(APITestCase):
         self.client.force_authenticate(self.c)
         self.assertEqual(self.client.get(url, {"q": "pizza"}).status_code, 404)
 
+    def test_mute_is_per_user_and_survives_mark_read(self):
+        room = self._room_with(self.a, self.b)
+        msg = Message.objects.create(room=room, sender=self.b, text="hi")
+        url = f"/api/chat/rooms/{room.id}/mute/"
+
+        self.client.force_authenticate(self.a)
+        self.assertEqual(self.client.post(url, {"muted": True}, format="json").status_code, 200)
+        self.assertTrue(self.client.get("/api/chat/rooms/").data[0]["is_muted"])
+
+        self.client.post(f"/api/chat/rooms/{room.id}/read/", {"last_read_id": msg.id}, format="json")
+        self.assertTrue(self.client.get("/api/chat/rooms/").data[0]["is_muted"])
+
+        self.client.force_authenticate(self.b)   # the other member is unaffected
+        self.assertFalse(self.client.get("/api/chat/rooms/").data[0]["is_muted"])
+
+        self.client.force_authenticate(self.a)
+        self.client.post(url, {"muted": False}, format="json")
+        self.assertFalse(self.client.get("/api/chat/rooms/").data[0]["is_muted"])
+
+    def test_mute_validates_input_and_membership(self):
+        room = self._room_with(self.a, self.b)
+        url = f"/api/chat/rooms/{room.id}/mute/"
+        self.client.force_authenticate(self.a)
+        self.assertEqual(self.client.post(url, {"muted": "yes"}, format="json").status_code, 400)
+        self.client.force_authenticate(self.c)
+        self.assertEqual(self.client.post(url, {"muted": True}, format="json").status_code, 404)
+
 
 class ChatConsumerTests(TransactionTestCase):
     def setUp(self):

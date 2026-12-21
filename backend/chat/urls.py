@@ -7,6 +7,8 @@ from .views_groups import (
 
 from .views_search import MessageSearchView
 
+from .views_mute import RoomMuteView
+
 from .views import (
     MessageListView,
     PrivateRoomView,
@@ -31,4 +33,5 @@ urlpatterns = [
     path("rooms/<int:room_id>/members/<int:user_id>/", GroupMemberDetailView.as_view()),
     path("rooms/<int:room_id>/leave/", GroupLeaveView.as_view()),
     path("rooms/<int:room_id>/search/", MessageSearchView.as_view()),
+    path("rooms/<int:room_id>/mute/", RoomMuteView.as_view()),
 ]

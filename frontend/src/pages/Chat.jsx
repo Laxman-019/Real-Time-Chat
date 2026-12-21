@@ -78,35 +78,45 @@ export default function Chat() {
   }, []);
 
   // Sound and popup for a message from someone else
-  const announce = useCallback((msg, room) => {
-    if (isMuted()) return;
+  const announce = useCallback(
+    (msg, room) => {
+      if (isMuted()) return;
 
-    const looking = document.visibilityState === "visible" && document.hasFocus();
-    if (looking && activeIdRef.current === room.id) return;   // you're reading it right now
-
-    playPing();
-
-    if (!looking) {
-      const text = msg.text || attachmentLabel(msg.attachment_type, msg.attachment_name);
-      const body = text.length > 100 ? `${text.slice(0, 100)}…` : text;
+      // A muted chat stays silent unless you're mentioned
       const mentioned = (msg.mentions || []).some((m) => m.id === user.id);
-      showNotification({
-        title: mentioned
-          ? `${msg.sender.username} mentioned you in ${room.display_name}`
-          : room.is_group
-          ? `${msg.sender.username} in ${room.display_name}`
-          : msg.sender.username,
-        body,
-        tag: `room-${room.id}`,
-        onClick: () => setActiveId(room.id),
-      });
-    }
-  }, [user.id]);
+      if (room.is_muted && !mentioned) return;
+
+      const looking = document.visibilityState === "visible" && document.hasFocus();
+      if (looking && activeIdRef.current === room.id) return;   // you're reading it right now
+
+      playPing();
+
+      if (!looking) {
+        const text = msg.text || attachmentLabel(msg.attachment_type, msg.attachment_name);
+        const body = text.length > 100 ? `${text.slice(0, 100)}…` : text;
+        showNotification({
+          title: mentioned
+            ? `${msg.sender.username} mentioned you in ${room.display_name}`
+            : room.is_group
+            ? `${msg.sender.username} in ${room.display_name}`
+            : msg.sender.username,
+          body,
+          tag: `room-${room.id}`,
+          onClick: () => setActiveId(room.id),
+        });
+      }
+    },
+    [user.id]
+  );
 
   const handleUserEvent = useCallback(
     (event) => {
       if (event.type === "room_created") {
         ensureRoom(event.room_id);
+      } else if (event.type === "room_muted") {
+        setRooms((prev) =>
+          prev.map((r) => (r.id === event.room_id ? { ...r, is_muted: event.is_muted } : r))
+        );
       } else if (event.type === "room_updated") {
         fetchRoom(event.room_id)
           .then((fresh) =>
@@ -219,6 +229,10 @@ export default function Chat() {
     );
   }, []);
 
+  const handleMuteChange = useCallback((roomId, muted) => {
+    setRooms((prev) => prev.map((r) => (r.id === roomId ? { ...r, is_muted: muted } : r)));
+  }, []);
+
   const handleRoomChanged = useCallback((fresh) => {
     setRooms((prev) => prev.map((r) => (r.id === fresh.id ? fresh : r)));
   }, []);
@@ -255,7 +269,10 @@ export default function Chat() {
     updateSettings({ send_receipts: next }).catch(() => setReceipts(!next));
   };
 
-  const totalUnread = rooms.reduce((n, r) => n + (r.unread_count || 0), 0);
+  const totalUnread = rooms.reduce(
+    (n, r) => (r.is_muted ? n : n + (r.unread_count || 0)),
+    0
+  );
   useEffect(() => {
     document.title = totalUnread > 0 ? `(${totalUnread}) Chat` : "Chat";
   }, [totalUnread]);
@@ -296,6 +313,7 @@ export default function Chat() {
             onBack={() => setActiveId(null)}
             onNewMessage={handleNewMessage}
             onRead={handleRead}
+            onMuteChange={handleMuteChange}
             onRoomChanged={handleRoomChanged}
             onLeft={handleLeft}
           />

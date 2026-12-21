@@ -83,3 +83,9 @@ def notify_room_updated(room):
 def notify_member_removed(room_id, user_id):
     _send_group(f"user_{user_id}", {"type": "room.removed", "room_id": room_id})
     _send_group(f"chat_{room_id}", {"type": "member.removed", "user_id": user_id})
+    
+def notify_room_muted(user, room_id, muted):
+    _send_group(
+        f"user_{user.id}",
+        {"type": "room.muted", "room_id": room_id, "is_muted": muted},
+    )
