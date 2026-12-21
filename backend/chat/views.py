@@ -1,7 +1,9 @@
 import os
 
 from django.contrib.auth.models import User
-from django.db.models import Count, Exists, IntegerField, Max, OuterRef, Subquery
+from django.db.models import (
+    BooleanField, Count, Exists, IntegerField, Max, OuterRef, Subquery, Value,
+)
 from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -23,10 +25,10 @@ from .uploads import parse_duration, validate_attachment
 
 
 def my_rooms(user):
-    """Only this user's rooms, each annotated with unread_count (single query)."""
-    last_read = RoomRead.objects.filter(
-        room=OuterRef("pk"), user=user
-    ).values("last_read_id")[:1]
+    """Only this user's rooms, each annotated with unread_count, has_mention, is_muted."""
+    read_row = RoomRead.objects.filter(room=OuterRef("pk"), user=user)
+    last_read = read_row.values("last_read_id")[:1]
+    muted = read_row.values("muted")[:1]
 
     unread = (
         Message.objects.filter(
@@ -52,11 +54,17 @@ def my_rooms(user):
     return (
         Room.objects.filter(members=user)
         .annotate(last_read=Coalesce(Subquery(last_read), 0, output_field=IntegerField()))
+        .annotate(
+            is_muted=Coalesce(
+                Subquery(muted, output_field=BooleanField()),
+                Value(False),
+                output_field=BooleanField(),
+            )
+        )
         .annotate(unread_count=Coalesce(Subquery(unread), 0, output_field=IntegerField()))
         .annotate(has_mention=Exists(mention))
         .prefetch_related("members__profile", "reads__user__profile")
     )
-
 
 class MessagePagination(PageNumberPagination):
     page_size = 30

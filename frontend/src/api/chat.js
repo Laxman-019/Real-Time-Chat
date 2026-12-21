@@ -67,3 +67,7 @@ export const leaveGroup = (roomId) => api.post(`/chat/rooms/${roomId}/leave/`);
 
 export const searchMessages = (roomId, q) =>
   api.get(`/chat/rooms/${roomId}/search/`, { params: { q } }).then((r) => r.data);
+
+
+export const muteRoom = (roomId, muted) =>
+  api.post(`/chat/rooms/${roomId}/mute/`, { muted }).then((r) => r.data);

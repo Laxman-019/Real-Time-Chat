@@ -68,6 +68,7 @@ class RoomRead(models.Model):
     room = models.ForeignKey(Room, on_delete=models.CASCADE, related_name="reads")
     last_read_id = models.BigIntegerField(default=0)
     updated_at = models.DateTimeField(auto_now=True)
+    muted = models.BooleanField(default=False)
 
     class Meta:
         constraints = [

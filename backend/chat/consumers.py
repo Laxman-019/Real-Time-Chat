@@ -262,6 +262,14 @@ class UserConsumer(AsyncWebsocketConsumer):
                 f"user_{contact_id}",
                 {"type": "presence.update", "user_id": self.user.id, "online": online},
             )
+            
+            
+    async def room_muted(self, event):
+        await self.send(text_data=json.dumps({
+            "type": "room_muted",
+            "room_id": event["room_id"],
+            "is_muted": event["is_muted"],
+        }))
 
     @database_sync_to_async
     def touch_last_seen(self):

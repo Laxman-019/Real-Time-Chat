@@ -3,7 +3,7 @@ from rest_framework import serializers
 
 from users.serializers import MemberSerializer, UserSerializer
 
-from .models import Message, Room
+from .models import Message, Room, RoomRead
 from .services import summarize_reactions, unread_count_for
 
 
@@ -74,13 +74,15 @@ class RoomSerializer(serializers.ModelSerializer):
     unread_count = serializers.SerializerMethodField()
     read_state = serializers.SerializerMethodField()
     has_mention = serializers.SerializerMethodField()
+    is_muted = serializers.SerializerMethodField()
 
     class Meta:
         model = Room
         fields = (
             "id", "name", "is_group", "members",
             "display_name", "last_message", "unread_count",
-            "read_state", "created_at", "has_mention",
+            "has_mention", "is_muted",
+            "read_state", "created_by", "created_at",
         )
 
     def get_display_name(self, obj):
@@ -119,6 +121,15 @@ class RoomSerializer(serializers.ModelSerializer):
 
     def get_has_mention(self, obj):
         return bool(getattr(obj, "has_mention", False))
+    
+    def get_is_muted(self, obj):
+        annotated = getattr(obj, "is_muted", None)
+        if annotated is not None:
+            return bool(annotated)
+        request = self.context.get("request")
+        if not request:
+            return False
+        return RoomRead.objects.filter(room=obj, user=request.user, muted=True).exists()
 
 
 class CreateGroupSerializer(serializers.Serializer):
