@@ -1,7 +1,8 @@
 import os
 
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024
-ALLOWED_LABEL = "JPG, PNG, GIF, WebP images and PDF files"
+MAX_VOICE_SECONDS = 300   # keep in sync with src/hooks/useVoiceRecorder.js
+ALLOWED_LABEL = "JPG, PNG, GIF, WebP images, PDF files and voice messages"
 
 
 def _jpeg(h):
@@ -24,6 +25,17 @@ def _pdf(h):
     return h.startswith(b"%PDF-")
 
 
+def _webm(h):
+    return h.startswith(b"\x1a\x45\xdf\xa3")
+
+
+def _ogg(h):
+    return h.startswith(b"OggS")
+
+
+def _mp4(h):
+    return h[4:8] == b"ftyp"
+
 
 ALLOWED = {
     ".jpg": ("image/jpeg", _jpeg),
@@ -32,6 +44,10 @@ ALLOWED = {
     ".gif": ("image/gif", _gif),
     ".webp": ("image/webp", _webp),
     ".pdf": ("application/pdf", _pdf),
+    # voice messages (Chrome/Edge/Firefox record webm or ogg, Safari records mp4/m4a)
+    ".webm": ("audio/webm", _webm),
+    ".ogg": ("audio/ogg", _ogg),
+    ".m4a": ("audio/mp4", _mp4),
 }
 
 
@@ -52,3 +68,12 @@ def validate_attachment(f):
     if not matches(head):
         return None, "File content does not match its extension."
     return content_type, None
+
+
+def parse_duration(raw):
+    """Voice message length in seconds, or None if missing or out of range."""
+    try:
+        value = int(float(raw))
+    except (TypeError, ValueError):
+        return None
+    return value if 0 < value <= MAX_VOICE_SECONDS else None

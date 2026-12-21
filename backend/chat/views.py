@@ -19,7 +19,7 @@ from .notify import (
 )
 from .serializers import CreateGroupSerializer, MessageSerializer, RoomSerializer
 from .services import has_unread_mention, resolve_reply, save_mentions, unread_count_for
-from .uploads import validate_attachment
+from .uploads import parse_duration, validate_attachment
 
 
 def my_rooms(user):
@@ -186,6 +186,7 @@ class MessageDeleteView(APIView):
             message.save(update_fields=[
                 "deleted_at", "text", "attachment",
                 "attachment_name", "attachment_type", "attachment_size",
+                "attachment_duration",
             ])
             notify_message_deleted(message)
 
@@ -248,6 +249,11 @@ class MessageUploadView(APIView):
             attachment_name=os.path.basename(upload.name)[:255],
             attachment_type=content_type,
             attachment_size=upload.size,
+            attachment_duration=(
+                parse_duration(request.data.get("duration"))
+                if content_type.startswith("audio/")
+                else None
+            ),
             reply_to=resolve_reply(room.id, request.data.get("reply_to")),
         )
         save_mentions(message)

@@ -4,7 +4,8 @@ import {
 import {
   deleteMessage, editMessage, fetchMessages, fetchRoom, markRead, reactToMessage, uploadAttachment,
 } from "../api/chat";
-import { ALLOWED_TYPES, MAX_BYTES, formatSize } from "../utils/media";
+import { ALLOWED_TYPES, MAX_BYTES, attachmentLabel, formatDuration, formatSize } from "../utils/media";
+import useVoiceRecorder, { extensionFor, voiceSupported } from "../hooks/useVoiceRecorder";
 import useChatSocket from "../hooks/useChatSocket";
 import { dayKey, dayLabel, lastSeenLabel } from "../utils/dates";
 import EmojiPicker from "./EmojiPicker";
@@ -462,6 +463,36 @@ export default function ChatWindow({
     }
   };
 
+  const sendVoice = async ({ blob, duration, mimeType }) => {
+    if (duration < 1 || blob.size === 0) {
+      setError("Recording was too short.");
+      return;
+    }
+    if (blob.size > MAX_BYTES) {
+      setError("Voice message is too large (max 5 MB).");
+      return;
+    }
+    const file = new File([blob], `voice-${Date.now()}.${extensionFor(mimeType)}`, {
+      type: mimeType,
+    });
+    setUploading(true);
+    setProgress(0);
+    setError("");
+    try {
+      const msg = await uploadAttachment(room.id, file, "", setProgress, replyTo?.id, duration);
+      scrollActionRef.current = "bottom";
+      addMessages([msg]);   // the socket event brings it too; merging by id is harmless
+      onNewMessage(room.id, msg);
+      setReplyTo(null);
+    } catch (err) {
+      setError(err.response?.data?.detail || "Could not send the voice message.");
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const recorder = useVoiceRecorder(sendVoice);
+
   const names = Object.values(typing);
   const typingText =
     names.length === 0
@@ -649,7 +680,9 @@ export default function ChatWindow({
       </div>
 
       <div className="h-5 px-4 text-xs text-gray-400 italic" aria-live="polite">{typingText}</div>
-      {error && <p role="alert" className="px-4 text-red-400 text-sm">{error}</p>}
+      {(error || recorder.error) && (
+        <p role="alert" className="px-4 text-red-400 text-sm">{error || recorder.error}</p>
+      )}
 
       {replyTo && (
         <div className="px-3 pt-3 border-t border-gray-700 flex items-center gap-3">
@@ -658,7 +691,10 @@ export default function ChatWindow({
               Replying to {replyTo.sender.id === user.id ? "yourself" : replyTo.sender.username}
             </p>
             <p className="text-sm text-gray-300 truncate">
-              {replyTo.text || (replyTo.attachment_name ? `📎 ${replyTo.attachment_name}` : "")}
+              {replyTo.text ||
+                (replyTo.attachment_type
+                  ? attachmentLabel(replyTo.attachment_type, replyTo.attachment_name)
+                  : "")}
             </p>
           </div>
           <button
@@ -702,86 +738,120 @@ export default function ChatWindow({
         </div>
       )}
 
-      <div className={`relative p-3 flex items-end gap-2 ${pendingFile || replyTo ? "" : "border-t border-gray-700"}`}>
-        {showEmoji && (
-          <EmojiPicker onPick={insertEmoji} onClose={() => setShowEmoji(false)} />
-        )}
-        {mention && mentionCandidates.length > 0 && (
-          <div
-            role="listbox"
-            className="absolute bottom-full left-3 mb-2 z-20 w-64 rounded-xl bg-gray-800 border border-gray-700 shadow-xl overflow-hidden"
+      {recorder.recording ? (
+        <div className="p-3 flex items-center gap-3 border-t border-gray-700">
+          <span className="w-3 h-3 rounded-full bg-red-500 animate-pulse" />
+          <span className="font-mono text-sm">{formatDuration(recorder.elapsed)}</span>
+          <span className="text-xs text-gray-400">Recording… (max 5:00)</span>
+          <button
+            onClick={recorder.cancel}
+            aria-label="Discard recording"
+            title="Discard"
+            className="ml-auto px-3 py-3 rounded-full bg-gray-700 hover:bg-gray-600"
           >
-            {mentionCandidates.map((m, i) => (
-              <button
-                key={m.id}
-                type="button"
-                role="option"
-                aria-selected={i === mention.index}
-                onMouseDown={(e) => {
-                  e.preventDefault();   // keep focus in the textarea
-                  pickMention(m);
-                }}
-                className={`w-full flex items-center gap-2 px-3 py-2 text-left ${
-                  i === mention.index ? "bg-gray-700" : "hover:bg-gray-700"
-                }`}
-              >
-                <Avatar name={m.username} size="w-6 h-6" />
-                <span className="truncate">{m.username}</span>
-              </button>
-            ))}
-          </div>
-        )}
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="image/jpeg,image/png,image/gif,image/webp,application/pdf"
-          onChange={handleFilePick}
-          className="hidden"
-        />
-        <button
-          onClick={() => fileInputRef.current?.click()}
-          disabled={status !== "open" || uploading}
-          aria-label="Attach a file"
-          title="Attach image or PDF"
-          className="px-3 py-3 rounded-full bg-gray-700 hover:bg-gray-600 disabled:opacity-50"
-        >
-          📎
-        </button>
-        <button
-          type="button"
-          onClick={() => setShowEmoji((v) => !v)}
-          disabled={status !== "open" || uploading}
-          aria-label="Insert emoji"
-          title="Emoji"
-          className="px-3 py-3 rounded-full bg-gray-700 hover:bg-gray-600 disabled:opacity-50"
-        >
-          😊
-        </button>
-        <textarea
-          ref={inputRef}
-          rows={1}
-          value={text}
-          onChange={handleChange}
-          onKeyDown={handleKeyDown}
-          disabled={status !== "open" || uploading}
-          maxLength={2000}
-          placeholder={
-            status !== "open"
-              ? "Connecting..."
-              : pendingFile
-              ? "Add a caption (optional)"
-              : "Type a message (Shift+Enter for a new line)"
-          }
-          className="flex-1 p-3 rounded-2xl bg-gray-700 outline-none resize-none focus:ring-2 focus:ring-blue-500 disabled:opacity-50"
-        />
-        <button
-          onClick={submit}
-          disabled={status !== "open" || uploading || (!text.trim() && !pendingFile)}
-          className="px-5 py-3 rounded-full bg-blue-600 hover:bg-blue-700 font-semibold disabled:opacity-50"
-        >
-          {uploading ? "..." : "Send"}
-        </button>
-      </div>
+            🗑
+          </button>
+          <button
+            onClick={recorder.stop}
+            className="px-5 py-3 rounded-full bg-blue-600 hover:bg-blue-700 font-semibold"
+          >
+            Send
+          </button>
+        </div>
+      ) : (
+        <div className={`relative p-3 flex items-end gap-2 ${pendingFile || replyTo ? "" : "border-t border-gray-700"}`}>
+          {showEmoji && (
+            <EmojiPicker onPick={insertEmoji} onClose={() => setShowEmoji(false)} />
+          )}
+          {mention && mentionCandidates.length > 0 && (
+            <div
+              role="listbox"
+              className="absolute bottom-full left-3 mb-2 z-20 w-64 rounded-xl bg-gray-800 border border-gray-700 shadow-xl overflow-hidden"
+            >
+              {mentionCandidates.map((m, i) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  role="option"
+                  aria-selected={i === mention.index}
+                  onMouseDown={(e) => {
+                    e.preventDefault();   // keep focus in the textarea
+                    pickMention(m);
+                  }}
+                  className={`w-full flex items-center gap-2 px-3 py-2 text-left ${
+                    i === mention.index ? "bg-gray-700" : "hover:bg-gray-700"
+                  }`}
+                >
+                  <Avatar name={m.username} size="w-6 h-6" />
+                  <span className="truncate">{m.username}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/jpeg,image/png,image/gif,image/webp,application/pdf"
+            onChange={handleFilePick}
+            className="hidden"
+          />
+          <button
+            onClick={() => fileInputRef.current?.click()}
+            disabled={status !== "open" || uploading}
+            aria-label="Attach a file"
+            title="Attach image or PDF"
+            className="px-3 py-3 rounded-full bg-gray-700 hover:bg-gray-600 disabled:opacity-50"
+          >
+            📎
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowEmoji((v) => !v)}
+            disabled={status !== "open" || uploading}
+            aria-label="Insert emoji"
+            title="Emoji"
+            className="px-3 py-3 rounded-full bg-gray-700 hover:bg-gray-600 disabled:opacity-50"
+          >
+            😊
+          </button>
+          <textarea
+            ref={inputRef}
+            rows={1}
+            value={text}
+            onChange={handleChange}
+            onKeyDown={handleKeyDown}
+            disabled={status !== "open" || uploading}
+            maxLength={2000}
+            placeholder={
+              status !== "open"
+                ? "Connecting..."
+                : pendingFile
+                ? "Add a caption (optional)"
+                : "Type a message (Shift+Enter for a new line)"
+            }
+            className="flex-1 p-3 rounded-2xl bg-gray-700 outline-none resize-none focus:ring-2 focus:ring-blue-500 disabled:opacity-50"
+          />
+          {!text.trim() && !pendingFile && voiceSupported() ? (
+            <button
+              onClick={recorder.start}
+              disabled={status !== "open" || uploading}
+              aria-label="Record a voice message"
+              title="Record a voice message"
+              className="px-5 py-3 rounded-full bg-blue-600 hover:bg-blue-700 disabled:opacity-50"
+            >
+              {uploading ? "..." : "🎤"}
+            </button>
+          ) : (
+            <button
+              onClick={submit}
+              disabled={status !== "open" || uploading || (!text.trim() && !pendingFile)}
+              className="px-5 py-3 rounded-full bg-blue-600 hover:bg-blue-700 font-semibold disabled:opacity-50"
+            >
+              {uploading ? "..." : "Send"}
+            </button>
+          )}
+        </div>
+      )}
 
       {showInfo && (
         <GroupInfoModal

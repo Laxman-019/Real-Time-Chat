@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { attachmentLabel } from "../utils/media";
 import { isRoomOnline } from "../utils/rooms";
 import Avatar from "./Avatar";
 
@@ -97,10 +98,7 @@ export default function Sidebar({
           const last = room.last_message;
           const unread = room.unread_count || 0;
           const lastBody = last
-            ? last.text ||
-              (last.attachment_type?.startsWith("image/")
-                ? "📷 Photo"
-                : `📎 ${last.attachment_name || "File"}`)
+            ? last.text || attachmentLabel(last.attachment_type, last.attachment_name)
             : "";
           const preview = !last
             ? "No messages yet"
