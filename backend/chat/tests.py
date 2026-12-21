@@ -686,6 +686,7 @@ class PresenceTests(TransactionTestCase):
 
 TEST_MEDIA = tempfile.mkdtemp()
 PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 64
+WEBM = b"\x1a\x45\xdf\xa3" + b"0" * 64
 
 
 @override_settings(MEDIA_ROOT=TEST_MEDIA)
@@ -748,7 +749,31 @@ class UploadTests(APITestCase):
         self.assertTrue(item["is_deleted"])
         self.assertIsNone(item["attachment_url"])
         self.assertEqual(item["attachment_name"], "")
-        
+
+    def test_upload_voice_message_with_duration(self):
+        f = SimpleUploadedFile("voice.webm", WEBM, content_type="audio/webm;codecs=opus")
+        res = self.client.post(self.url, {"file": f, "duration": "12"}, format="multipart")
+        self.assertEqual(res.status_code, 201)
+        self.assertEqual(res.data["attachment_type"], "audio/webm")
+        self.assertEqual(res.data["attachment_duration"], 12)
+
+    def test_voice_duration_out_of_range_is_ignored_and_content_is_checked(self):
+        ok = SimpleUploadedFile("v.webm", WEBM)
+        res = self.client.post(self.url, {"file": ok, "duration": "99999"}, format="multipart")
+        self.assertEqual(res.status_code, 201)
+        self.assertIsNone(res.data["attachment_duration"])
+
+        fake = SimpleUploadedFile("fake.webm", b"this is plain text, not audio")
+        self.assertEqual(self.client.post(self.url, {"file": fake}, format="multipart").status_code, 400)
+
+    def test_deleting_voice_message_clears_duration(self):
+        f = SimpleUploadedFile("voice.webm", WEBM)
+        res = self.client.post(self.url, {"file": f, "duration": "5"}, format="multipart")
+        self.client.delete(f"/api/chat/messages/{res.data['id']}/")
+        item = self.client.get(f"/api/chat/rooms/{self.room.id}/messages/").data["results"][0]
+        self.assertIsNone(item["attachment_duration"])
+
+
 class HealthTests(APITestCase):
     def test_health_endpoint(self):
         res = self.client.get("/api/health/")

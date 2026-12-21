@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { QUICK_REACTIONS } from "../utils/reactions";
-import { formatSize, mediaUrl } from "../utils/media";
+import { attachmentLabel, formatSize, mediaUrl } from "../utils/media";
 import MessageText from "./MessageText";
+import VoicePlayer from "./VoicePlayer";
 
 export default function MessageBubble({
   message, isMine, myId, showSender, onDelete, onEdit, onReply, onReact, onJumpTo,
@@ -20,6 +21,7 @@ export default function MessageBubble({
   const canAct = isMine && !deleted;
   const hasAttachment = !deleted && Boolean(message.attachment_url);
   const isImage = hasAttachment && message.attachment_type?.startsWith("image/");
+  const isAudio = hasAttachment && message.attachment_type?.startsWith("audio/");
   const fileUrl = hasAttachment ? mediaUrl(message.attachment_url) : "";
   const reply = message.reply_to;
   const reactions = message.reactions || [];
@@ -142,16 +144,17 @@ export default function MessageBubble({
               <span className="block text-sm opacity-80 truncate">
                 {reply.is_deleted
                   ? "Message deleted"
-                  : reply.text ||
-                    (reply.attachment_type?.startsWith("image/")
-                      ? "📷 Photo"
-                      : `📎 ${reply.attachment_name || "File"}`)}
+                  : reply.text || attachmentLabel(reply.attachment_type, reply.attachment_name)}
               </span>
             </button>
           )}
 
           {hasAttachment &&
-            (isImage ? (
+            (isAudio ? (
+              <div className="mb-1">
+                <VoicePlayer src={fileUrl} duration={message.attachment_duration} />
+              </div>
+            ) : isImage ? (
               <a href={fileUrl} target="_blank" rel="noreferrer" className="block mb-1">
                 <img
                   src={fileUrl}

@@ -5,6 +5,7 @@ import NewChatModal from "../components/NewChatModal";
 import Sidebar from "../components/Sidebar";
 import { useAuth } from "../context/auth";
 import usePresence from "../hooks/usePresence";
+import { attachmentLabel } from "../utils/media";
 import {
   askPermission, getPermission, isMuted, playPing,
   setMuted as saveMuted, showNotification, unlockAudio,
@@ -86,9 +87,7 @@ export default function Chat() {
     playPing();
 
     if (!looking) {
-      const text =
-        msg.text ||
-        (msg.attachment_type?.startsWith("image/") ? "📷 Photo" : "📎 Attachment");
+      const text = msg.text || attachmentLabel(msg.attachment_type, msg.attachment_name);
       const body = text.length > 100 ? `${text.slice(0, 100)}…` : text;
       const mentioned = (msg.mentions || []).some((m) => m.id === user.id);
       showNotification({

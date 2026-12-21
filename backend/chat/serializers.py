@@ -20,7 +20,7 @@ class MessageSerializer(serializers.ModelSerializer):
         fields = (
             "id", "room", "sender", "text", "timestamp", "edited_at", "is_deleted",
             "attachment_url", "attachment_name", "attachment_type", "attachment_size",
-            "reply_to", "reactions", "is_system", "mentions",
+            "attachment_duration", "reply_to", "reactions", "is_system", "mentions",
         )
         read_only_fields = fields
 
@@ -53,6 +53,7 @@ class MessageSerializer(serializers.ModelSerializer):
             data["attachment_name"] = ""
             data["attachment_type"] = ""
             data["attachment_size"] = None
+            data["attachment_duration"] = None
         return data
 
     def get_reactions(self, obj):
