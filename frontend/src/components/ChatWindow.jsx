@@ -13,13 +13,14 @@ import Avatar from "./Avatar";
 import MessageBubble from "./MessageBubble";
 import GroupInfoModal from "./GroupInfoModal";
 import ChatSearch from "./ChatSearch";
+import ForwardModal from "./ForwardModal";
 import { isRoomOnline } from "../utils/rooms";
 
 const NEAR_BOTTOM_PX = 120;
 const TOP_TRIGGER_PX = 80;
 
 export default function ChatWindow({
-  room, user, onlineIds, lastSeen = {}, onBack, onNewMessage, onRead, onRoomChanged, onLeft, onMuteChange,
+  room, rooms = [], user, onlineIds, lastSeen = {}, onBack, onNewMessage, onRead, onRoomChanged, onLeft, onMuteChange,
 }) {
   const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -42,6 +43,8 @@ export default function ChatWindow({
   const [showInfo, setShowInfo] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
   const [mention, setMention] = useState(null);   // { start, query, index } while typing "@..."
+  const [forwarding, setForwarding] = useState(null);
+  const [notice, setNotice] = useState("");
   const fileInputRef = useRef(null);
 
   const listRef = useRef(null);
@@ -679,6 +682,7 @@ export default function ChatWindow({
                       setReplyTo(msg);
                       inputRef.current?.focus();
                     }}
+                    onForward={setForwarding}
                     onJumpTo={jumpToMessage}
                     onMediaLoad={handleMediaLoad}
                   />
@@ -702,6 +706,7 @@ export default function ChatWindow({
       {(error || recorder.error) && (
         <p role="alert" className="px-4 text-red-400 text-sm">{error || recorder.error}</p>
       )}
+      {notice && <p className="px-4 text-green-400 text-sm">{notice}</p>}
 
       {replyTo && (
         <div className="px-3 pt-3 border-t border-gray-700 flex items-center gap-3">
@@ -880,6 +885,19 @@ export default function ChatWindow({
           onClose={() => setShowInfo(false)}
           onRoomChanged={onRoomChanged}
           onLeft={onLeft}
+        />
+      )}
+
+      {forwarding && (
+        <ForwardModal
+          message={forwarding}
+          rooms={rooms}
+          onClose={() => setForwarding(null)}
+          onDone={(count) => {
+            setForwarding(null);
+            setNotice(`Forwarded to ${count} chat${count > 1 ? "s" : ""}`);
+            setTimeout(() => setNotice(""), 3000);
+          }}
         />
       )}
     </div>

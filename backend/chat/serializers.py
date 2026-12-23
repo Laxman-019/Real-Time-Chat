@@ -21,6 +21,7 @@ class MessageSerializer(serializers.ModelSerializer):
             "id", "room", "sender", "text", "timestamp", "edited_at", "is_deleted",
             "attachment_url", "attachment_name", "attachment_type", "attachment_size",
             "attachment_duration", "reply_to", "reactions", "is_system", "mentions",
+            "is_forwarded",
         )
         read_only_fields = fields
 
