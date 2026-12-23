@@ -51,6 +51,7 @@ class Message(models.Model):
         "self", null=True, blank=True, on_delete=models.SET_NULL, related_name="replies"
     )
     is_system = models.BooleanField(default=False)
+    is_forwarded = models.BooleanField(default=False)
     mentions = models.ManyToManyField(
         settings.AUTH_USER_MODEL, blank=True, related_name="mentioned_in"
     )

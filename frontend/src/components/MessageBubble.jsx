@@ -5,7 +5,7 @@ import MessageText from "./MessageText";
 import VoicePlayer from "./VoicePlayer";
 
 export default function MessageBubble({
-  message, isMine, myId, showSender, onDelete, onEdit, onReply, onReact, onJumpTo,
+  message, isMine, myId, showSender, onDelete, onEdit, onReply, onReact, onForward, onJumpTo,
   seenBy, showSeenLabel, onMediaLoad,
 }) {
   const [editing, setEditing] = useState(false);
@@ -72,6 +72,16 @@ export default function MessageBubble({
           ↩
         </button>
       )}
+      {onForward && (
+        <button
+          onClick={() => onForward(message)}
+          aria-label="Forward"
+          title="Forward"
+          className={actionBtn}
+        >
+          ↪
+        </button>
+      )}
       {canAct && onEdit && !hasAttachment && (
         <button onClick={startEdit} aria-label="Edit message" title="Edit" className={actionBtn}>
           ✎
@@ -130,6 +140,10 @@ export default function MessageBubble({
         >
           {showSender && !isMine && (
             <p className="text-xs font-semibold text-blue-300 mb-0.5">{message.sender.username}</p>
+          )}
+
+          {message.is_forwarded && !deleted && (
+            <p className="text-xs italic opacity-70 mb-0.5">↪ Forwarded</p>
           )}
 
           {reply && !deleted && (

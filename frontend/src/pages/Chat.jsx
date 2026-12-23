@@ -307,6 +307,7 @@ export default function Chat() {
           <ChatWindow
             key={activeRoom.id}
             room={activeRoom}
+            rooms={rooms}
             user={user}
             onlineIds={onlineIds}
             lastSeen={lastSeen}

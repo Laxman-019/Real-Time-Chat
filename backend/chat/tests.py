@@ -382,6 +382,38 @@ class ChatAPITests(APITestCase):
         self.client.force_authenticate(self.c)
         self.assertEqual(self.client.post(url, {"muted": True}, format="json").status_code, 404)
 
+    def test_forward_copies_text_to_other_rooms(self):
+        r1 = self._room_with(self.a, self.b)
+        r2 = self._room_with(self.a, self.c)
+        msg = Message.objects.create(room=r1, sender=self.b, text="hello")
+
+        self.client.force_authenticate(self.a)
+        res = self.client.post(
+            f"/api/chat/messages/{msg.id}/forward/", {"room_ids": [r2.id]}, format="json"
+        )
+        self.assertEqual(res.status_code, 201)
+        copy = Message.objects.get(room=r2)
+        self.assertEqual((copy.text, copy.sender_id, copy.is_forwarded), ("hello", self.a.id, True))
+        self.assertEqual(Message.objects.filter(room=r1).count(), 1)
+
+    def test_forward_rules(self):
+        r1 = self._room_with(self.a, self.b)
+        r2 = self._room_with(self.b, self.c)   # a is not a member here
+        msg = Message.objects.create(room=r1, sender=self.b, text="x")
+        url = f"/api/chat/messages/{msg.id}/forward/"
+
+        self.client.force_authenticate(self.a)
+        self.assertEqual(self.client.post(url, {"room_ids": [r2.id]}, format="json").status_code, 400)
+        self.assertEqual(self.client.post(url, {"room_ids": []}, format="json").status_code, 400)
+
+        self.client.force_authenticate(self.c)   # c can't even see the original message
+        self.assertEqual(self.client.post(url, {"room_ids": [r2.id]}, format="json").status_code, 404)
+
+        self.client.force_authenticate(self.b)
+        self.client.delete(f"/api/chat/messages/{msg.id}/")
+        self.client.force_authenticate(self.a)
+        self.assertEqual(self.client.post(url, {"room_ids": [r1.id]}, format="json").status_code, 400)
+
 
 class ChatConsumerTests(TransactionTestCase):
     def setUp(self):
@@ -799,6 +831,23 @@ class UploadTests(APITestCase):
         self.client.delete(f"/api/chat/messages/{res.data['id']}/")
         item = self.client.get(f"/api/chat/rooms/{self.room.id}/messages/").data["results"][0]
         self.assertIsNone(item["attachment_duration"])
+
+    def test_forwarded_attachment_survives_deleting_the_original(self):
+        other = Room.objects.create(is_group=False)
+        other.members.add(self.a, self.c)
+        f = SimpleUploadedFile("cat.png", PNG)
+        res = self.client.post(self.url, {"file": f}, format="multipart")
+        original = Message.objects.get(id=res.data["id"])
+
+        fwd = self.client.post(
+            f"/api/chat/messages/{original.id}/forward/", {"room_ids": [other.id]}, format="json"
+        )
+        self.assertEqual(fwd.status_code, 201)
+        copy = Message.objects.get(room=other)
+        self.assertNotEqual(copy.attachment.name, original.attachment.name)
+
+        self.client.delete(f"/api/chat/messages/{original.id}/")
+        self.assertTrue(os.path.exists(copy.attachment.path))
 
 
 class HealthTests(APITestCase):

@@ -71,3 +71,6 @@ export const searchMessages = (roomId, q) =>
 
 export const muteRoom = (roomId, muted) =>
   api.post(`/chat/rooms/${roomId}/mute/`, { muted }).then((r) => r.data);
+
+export const forwardMessage = (messageId, roomIds) =>
+  api.post(`/chat/messages/${messageId}/forward/`, { room_ids: roomIds }).then((r) => r.data);
