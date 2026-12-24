@@ -11,8 +11,9 @@ function matches(room, q) {
 }
 
 export default function Sidebar({
-  rooms, activeId, loading, user, onlineIds, permission, muted, receipts,
+  rooms, activeId, loading, user, onlineIds, permission, muted, receipts, notice,
   onSelect, onNewChat, onLogout, onEnableNotifications, onToggleMute, onToggleReceipts,
+  onTogglePin,
 }) {
   const [query, setQuery] = useState("");
   const q = query.trim().toLowerCase();
@@ -81,6 +82,8 @@ export default function Sidebar({
         >
           {receipts ? "✓✓ Read receipts on" : "✓ Read receipts off"}
         </button>
+
+        {notice && <p className="text-xs text-yellow-400">{notice}</p>}
       </div>
 
       <div className="flex-1 overflow-y-auto">
@@ -97,6 +100,7 @@ export default function Sidebar({
         {visible.map((room) => {
           const last = room.last_message;
           const unread = room.unread_count || 0;
+          const pinned = Boolean(room.pinned_at);
           const lastBody = last
             ? last.text || attachmentLabel(last.attachment_type, last.attachment_name)
             : "";
@@ -109,41 +113,62 @@ export default function Sidebar({
             : `${last.sender.id === user.id ? "You: " : ""}${lastBody}`;
 
           return (
-            <button
+            <div
               key={room.id}
-              onClick={() => onSelect(room.id)}
-              className={`w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-gray-800 ${
+              className={`group relative hover:bg-gray-800 ${
                 room.id === activeId ? "bg-gray-800" : ""
               }`}
             >
-              <Avatar name={room.display_name || "?"} online={isRoomOnline(room, user.id, onlineIds)} />
-              <div className="flex-1 min-w-0">
-                <p className={`truncate ${unread > 0 ? "font-bold" : "font-medium"}`}>
-                  {room.display_name}
-                  {room.is_muted && <span className="ml-1 text-xs text-gray-500">🔕</span>}
-                </p>
-                <p className={`text-sm truncate ${unread > 0 ? "text-gray-200" : "text-gray-400"}`}>
-                  {preview}
-                </p>
-              </div>
-              {room.has_mention && unread > 0 && (
-                <span
-                  title="You were mentioned"
-                  className="shrink-0 w-5 h-5 rounded-full bg-yellow-500 text-black text-xs font-bold flex items-center justify-center"
-                >
-                  @
-                </span>
-              )}
-              {unread > 0 && (
-                <span
-                  className={`shrink-0 min-w-5 h-5 px-1.5 rounded-full text-xs font-semibold flex items-center justify-center ${
-                    room.is_muted ? "bg-gray-600" : "bg-blue-600"
-                  }`}
-                >
-                  {unread > 99 ? "99+" : unread}
-                </span>
-              )}
-            </button>
+              <button
+                onClick={() => onSelect(room.id)}
+                className="w-full flex items-center gap-3 px-4 py-3 text-left"
+              >
+                <Avatar
+                  name={room.display_name || "?"}
+                  online={isRoomOnline(room, user.id, onlineIds)}
+                />
+                <div className="flex-1 min-w-0">
+                  <p className={`truncate ${unread > 0 ? "font-bold" : "font-medium"}`}>
+                    {room.display_name}
+                    {room.is_muted && <span className="ml-1 text-xs text-gray-500">🔕</span>}
+                  </p>
+                  <p className={`text-sm truncate ${unread > 0 ? "text-gray-200" : "text-gray-400"}`}>
+                    {preview}
+                  </p>
+                </div>
+                {pinned && (
+                  <span className="shrink-0 text-xs" title="Pinned">
+                    📌
+                  </span>
+                )}
+                {room.has_mention && unread > 0 && (
+                  <span
+                    title="You were mentioned"
+                    className="shrink-0 w-5 h-5 rounded-full bg-yellow-500 text-black text-xs font-bold flex items-center justify-center"
+                  >
+                    @
+                  </span>
+                )}
+                {unread > 0 && (
+                  <span
+                    className={`shrink-0 min-w-5 h-5 px-1.5 rounded-full text-xs font-semibold flex items-center justify-center ${
+                      room.is_muted ? "bg-gray-600" : "bg-blue-600"
+                    }`}
+                  >
+                    {unread > 99 ? "99+" : unread}
+                  </span>
+                )}
+              </button>
+
+              <button
+                onClick={() => onTogglePin(room)}
+                aria-label={pinned ? "Unpin chat" : "Pin chat"}
+                title={pinned ? "Unpin chat" : "Pin chat"}
+                className="absolute top-1 right-2 px-1.5 rounded bg-gray-700 text-[10px] text-gray-300 hover:text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-60"
+              >
+                {pinned ? "Unpin" : "Pin"}
+              </button>
+            </div>
           );
         })}
       </div>

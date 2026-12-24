@@ -89,3 +89,10 @@ def notify_room_muted(user, room_id, muted):
         f"user_{user.id}",
         {"type": "room.muted", "room_id": room_id, "is_muted": muted},
     )
+    
+
+def notify_room_pinned(user, room_id, pinned_at):
+    _send_group(
+        f"user_{user.id}",
+        {"type": "room.pinned", "room_id": room_id, "pinned_at": pinned_at},
+    )
