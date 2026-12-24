@@ -2,7 +2,7 @@ import os
 
 from django.contrib.auth.models import User
 from django.db.models import (
-    BooleanField, Count, Exists, IntegerField, Max, OuterRef, Subquery, Value,
+    BooleanField, Count, DateTimeField, Exists, IntegerField, Max, OuterRef, Subquery, Value,
 )
 from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
@@ -29,6 +29,7 @@ def my_rooms(user):
     read_row = RoomRead.objects.filter(room=OuterRef("pk"), user=user)
     last_read = read_row.values("last_read_id")[:1]
     muted = read_row.values("muted")[:1]
+    pinned = read_row.values("pinned_at")[:1]
 
     unread = (
         Message.objects.filter(
@@ -61,6 +62,7 @@ def my_rooms(user):
                 output_field=BooleanField(),
             )
         )
+        .annotate(pinned_at=Subquery(pinned, output_field=DateTimeField()))
         .annotate(unread_count=Coalesce(Subquery(unread), 0, output_field=IntegerField()))
         .annotate(has_mention=Exists(mention))
         .prefetch_related("members__profile", "reads__user__profile")

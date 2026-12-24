@@ -76,13 +76,14 @@ class RoomSerializer(serializers.ModelSerializer):
     read_state = serializers.SerializerMethodField()
     has_mention = serializers.SerializerMethodField()
     is_muted = serializers.SerializerMethodField()
+    pinned_at = serializers.SerializerMethodField()
 
     class Meta:
         model = Room
         fields = (
             "id", "name", "is_group", "members",
             "display_name", "last_message", "unread_count",
-            "has_mention", "is_muted",
+            "has_mention", "is_muted", "pinned_at",
             "read_state", "created_by", "created_at",
         )
 
@@ -131,6 +132,20 @@ class RoomSerializer(serializers.ModelSerializer):
         if not request:
             return False
         return RoomRead.objects.filter(room=obj, user=request.user, muted=True).exists()
+    
+    def get_pinned_at(self, obj):
+        if "pinned_at" in obj.__dict__:   # annotated by my_rooms
+            value = obj.pinned_at
+        else:
+            request = self.context.get("request")
+            value = (
+                RoomRead.objects.filter(room=obj, user=request.user)
+                .values_list("pinned_at", flat=True)
+                .first()
+                if request
+                else None
+            )
+        return value.isoformat() if value else None
 
 
 class CreateGroupSerializer(serializers.Serializer):

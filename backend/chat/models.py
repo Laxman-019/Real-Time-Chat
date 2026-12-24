@@ -70,6 +70,7 @@ class RoomRead(models.Model):
     last_read_id = models.BigIntegerField(default=0)
     updated_at = models.DateTimeField(auto_now=True)
     muted = models.BooleanField(default=False)
+    pinned_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         constraints = [

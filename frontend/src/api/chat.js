@@ -74,3 +74,6 @@ export const muteRoom = (roomId, muted) =>
 
 export const forwardMessage = (messageId, roomIds) =>
   api.post(`/chat/messages/${messageId}/forward/`, { room_ids: roomIds }).then((r) => r.data);
+
+export const pinRoom = (roomId, pinned) =>
+  api.post(`/chat/rooms/${roomId}/pin/`, { pinned }).then((r) => r.data);

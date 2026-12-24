@@ -414,6 +414,43 @@ class ChatAPITests(APITestCase):
         self.client.force_authenticate(self.a)
         self.assertEqual(self.client.post(url, {"room_ids": [r1.id]}, format="json").status_code, 400)
 
+    def test_pin_limit_unpin_and_per_user(self):
+        rooms = [self._room_with(self.a, self.b) for _ in range(4)]
+        pin = lambda room, value=True: self.client.post(
+            f"/api/chat/rooms/{room.id}/pin/", {"pinned": value}, format="json"
+        )
+
+        self.client.force_authenticate(self.a)
+        for room in rooms[:3]:
+            res = pin(room)
+            self.assertEqual(res.status_code, 200)
+            self.assertIsNotNone(res.data["pinned_at"])
+
+        self.assertEqual(pin(rooms[3]).status_code, 400)            # over the limit
+        self.assertEqual(pin(rooms[0]).status_code, 200)            # re-pinning is harmless
+        listed = self.client.get("/api/chat/rooms/").data
+        self.assertEqual(sum(1 for r in listed if r["pinned_at"]), 3)
+
+        self.assertIsNone(pin(rooms[0], False).data["pinned_at"])   # unpin frees a slot
+        self.assertEqual(pin(rooms[3]).status_code, 200)
+
+        self.client.force_authenticate(self.b)                      # pins are private
+        self.assertTrue(all(r["pinned_at"] is None for r in self.client.get("/api/chat/rooms/").data))
+
+    def test_pin_survives_mark_read_and_validates_input(self):
+        room = self._room_with(self.a, self.b)
+        msg = Message.objects.create(room=room, sender=self.b, text="hi")
+        url = f"/api/chat/rooms/{room.id}/pin/"
+
+        self.client.force_authenticate(self.a)
+        self.client.post(url, {"pinned": True}, format="json")
+        self.client.post(f"/api/chat/rooms/{room.id}/read/", {"last_read_id": msg.id}, format="json")
+        self.assertIsNotNone(self.client.get("/api/chat/rooms/").data[0]["pinned_at"])
+
+        self.assertEqual(self.client.post(url, {"pinned": "yes"}, format="json").status_code, 400)
+        self.client.force_authenticate(self.c)
+        self.assertEqual(self.client.post(url, {"pinned": True}, format="json").status_code, 404)
+
 
 class ChatConsumerTests(TransactionTestCase):
     def setUp(self):

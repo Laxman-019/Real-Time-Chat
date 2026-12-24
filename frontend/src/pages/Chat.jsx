@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { fetchRoom, fetchRooms, fetchSettings, updateSettings } from "../api/chat";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { fetchRoom, fetchRooms, fetchSettings, pinRoom, updateSettings } from "../api/chat";
 import ChatWindow from "../components/ChatWindow";
 import NewChatModal from "../components/NewChatModal";
 import Sidebar from "../components/Sidebar";
@@ -14,6 +14,16 @@ import {
 const lastActivity = (room) => room.last_message?.timestamp || room.created_at;
 const byRecent = (a, b) => new Date(lastActivity(b)) - new Date(lastActivity(a));
 
+const MAX_PINNED = 3;   // keep in sync with MAX_PINNED in backend/chat/views_pin.py
+
+// Pinned chats first (most recently pinned on top), then everything else by activity
+const byPinnedThenRecent = (a, b) => {
+  if (a.pinned_at && b.pinned_at) return new Date(b.pinned_at) - new Date(a.pinned_at);
+  if (a.pinned_at) return -1;
+  if (b.pinned_at) return 1;
+  return byRecent(a, b);
+};
+
 export default function Chat() {
   const { user, logout } = useAuth();
   const [rooms, setRooms] = useState([]);
@@ -23,6 +33,7 @@ export default function Chat() {
   const [permission, setPermission] = useState(getPermission);
   const [muted, setMutedState] = useState(isMuted);
   const [receipts, setReceipts] = useState(true);
+  const [notice, setNotice] = useState("");
 
   const activeIdRef = useRef(null);
   const roomsRef = useRef([]);
@@ -116,6 +127,10 @@ export default function Chat() {
       } else if (event.type === "room_muted") {
         setRooms((prev) =>
           prev.map((r) => (r.id === event.room_id ? { ...r, is_muted: event.is_muted } : r))
+        );
+      } else if (event.type === "room_pinned") {
+        setRooms((prev) =>
+          prev.map((r) => (r.id === event.room_id ? { ...r, pinned_at: event.pinned_at } : r))
         );
       } else if (event.type === "room_updated") {
         fetchRoom(event.room_id)
@@ -269,6 +284,35 @@ export default function Chat() {
     updateSettings({ send_receipts: next }).catch(() => setReceipts(!next));
   };
 
+  const sortedRooms = useMemo(() => [...rooms].sort(byPinnedThenRecent), [rooms]);
+
+  const flash = useCallback((text) => {
+    setNotice(text);
+    setTimeout(() => setNotice(""), 3000);
+  }, []);
+
+  const togglePin = useCallback(
+    async (room) => {
+      const pinning = !room.pinned_at;
+      if (pinning && roomsRef.current.filter((r) => r.pinned_at).length >= MAX_PINNED) {
+        flash(`You can pin at most ${MAX_PINNED} chats.`);
+        return;
+      }
+      const setPinned = (value) =>
+        setRooms((prev) => prev.map((r) => (r.id === room.id ? { ...r, pinned_at: value } : r)));
+
+      setPinned(pinning ? new Date().toISOString() : null);   // optimistic
+      try {
+        const data = await pinRoom(room.id, pinning);
+        setPinned(data.pinned_at);
+      } catch (err) {
+        setPinned(room.pinned_at);   // roll back
+        flash(err.response?.data?.detail || "Could not change the pin.");
+      }
+    },
+    [flash]
+  );
+
   const totalUnread = rooms.reduce(
     (n, r) => (r.is_muted ? n : n + (r.unread_count || 0)),
     0
@@ -285,7 +329,9 @@ export default function Chat() {
         className={`${activeRoom ? "hidden md:flex" : "flex"} w-full md:w-80 shrink-0 flex-col border-r border-gray-700`}
       >
         <Sidebar
-          rooms={rooms}
+          rooms={sortedRooms}
+          notice={notice}
+          onTogglePin={togglePin}
           loading={loading}
           activeId={activeId}
           user={user}
@@ -307,7 +353,7 @@ export default function Chat() {
           <ChatWindow
             key={activeRoom.id}
             room={activeRoom}
-            rooms={rooms}
+            rooms={sortedRooms}
             user={user}
             onlineIds={onlineIds}
             lastSeen={lastSeen}
