@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { QUICK_REACTIONS } from "../utils/reactions";
 import { attachmentLabel, formatSize, mediaUrl } from "../utils/media";
+import Avatar from "./Avatar";
 import MessageText from "./MessageText";
 import VoicePlayer from "./VoicePlayer";
 
 export default function MessageBubble({
-  message, isMine, myId, showSender, onDelete, onEdit, onReply, onReact, onForward, onJumpTo,
+  message, isMine, isGroup, myId, showSender, onDelete, onEdit, onReply, onReact, onForward, onJumpTo,
   seenBy, showSeenLabel, onMediaLoad,
 }) {
   const [editing, setEditing] = useState(false);
@@ -17,6 +18,7 @@ export default function MessageBubble({
     hour: "2-digit",
     minute: "2-digit",
   });
+  const senderName = message.sender.display_name || message.sender.username;
   const deleted = message.is_deleted;
   const canAct = isMine && !deleted;
   const hasAttachment = !deleted && Boolean(message.attachment_url);
@@ -127,6 +129,16 @@ export default function MessageBubble({
     <div className={`group flex items-center gap-2 ${isMine ? "justify-end" : "justify-start"}`}>
       {isMine && actions}
 
+      {isGroup && !isMine && (
+        <div className="self-start shrink-0 mt-1">
+          {showSender ? (
+            <Avatar name={senderName} src={message.sender.avatar_url} size="w-7 h-7" />
+          ) : (
+            <div className="w-7" />
+          )}
+        </div>
+      )}
+
       <div className={`max-w-[75%] flex flex-col ${isMine ? "items-end" : "items-start"}`}>
         <div
           id={`msg-${message.id}`}
@@ -139,7 +151,7 @@ export default function MessageBubble({
           }`}
         >
           {showSender && !isMine && (
-            <p className="text-xs font-semibold text-blue-300 mb-0.5">{message.sender.username}</p>
+            <p className="text-xs font-semibold text-blue-300 mb-0.5">{senderName}</p>
           )}
 
           {message.is_forwarded && !deleted && (

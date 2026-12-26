@@ -17,7 +17,7 @@ class MessageSearchView(APIView):
 
         matches = (
             room.messages.filter(deleted_at__isnull=True, is_system=False, text__icontains=q)
-            .select_related("sender", "reply_to__sender")
+            .select_related("sender__profile", "reply_to__sender")
             .prefetch_related("reactions")
             .order_by("-timestamp", "-id")[:30]
             .prefetch_related("reactions", "mentions")

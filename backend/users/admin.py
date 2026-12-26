@@ -5,4 +5,4 @@ from .models import Profile
 
 @admin.register(Profile)
 class ProfileAdmin(admin.ModelAdmin):
-    list_display = ("user", "last_seen", "send_receipts")
+    list_display = ("user", "display_name", "last_seen", "send_receipts")

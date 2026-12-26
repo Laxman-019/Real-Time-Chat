@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { attachmentLabel } from "../utils/media";
-import { isRoomOnline } from "../utils/rooms";
+import { isRoomOnline, roomAvatarUrl } from "../utils/rooms";
 import Avatar from "./Avatar";
 
 function matches(room, q) {
@@ -13,19 +13,24 @@ function matches(room, q) {
 export default function Sidebar({
   rooms, activeId, loading, user, onlineIds, permission, muted, receipts, notice,
   onSelect, onNewChat, onLogout, onEnableNotifications, onToggleMute, onToggleReceipts,
-  onTogglePin,
+  onTogglePin, onOpenProfile,
 }) {
   const [query, setQuery] = useState("");
   const q = query.trim().toLowerCase();
   const visible = q ? rooms.filter((r) => matches(r, q)) : rooms;
+  const myName = user.display_name || user.username;
 
   return (
     <div className="flex flex-col h-full">
       <div className="p-4 flex items-center justify-between border-b border-gray-700">
-        <div className="flex items-center gap-3">
-          <Avatar name={user.username} />
-          <span className="font-semibold">{user.username}</span>
-        </div>
+        <button
+          onClick={onOpenProfile}
+          title="Edit your profile"
+          className="flex items-center gap-3 min-w-0 text-left hover:opacity-80"
+        >
+          <Avatar name={myName} src={user.avatar_url} />
+          <span className="font-semibold truncate">{myName}</span>
+        </button>
         <button onClick={onLogout} className="text-sm text-gray-400 hover:text-red-400">
           Logout
         </button>
@@ -125,6 +130,7 @@ export default function Sidebar({
               >
                 <Avatar
                   name={room.display_name || "?"}
+                  src={roomAvatarUrl(room, user.id)}
                   online={isRoomOnline(room, user.id, onlineIds)}
                 />
                 <div className="flex-1 min-w-0">

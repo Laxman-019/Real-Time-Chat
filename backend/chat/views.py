@@ -138,7 +138,7 @@ class MessageListView(generics.ListAPIView):
     def get_queryset(self):
         room = get_object_or_404(my_rooms(self.request.user), id=self.kwargs["room_id"])
         return (
-            room.messages.select_related("sender", "reply_to__sender")
+            room.messages.select_related("sender__profile", "reply_to__sender")
             .prefetch_related("reactions", "mentions")
             .order_by("-timestamp", "-id")
         )

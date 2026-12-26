@@ -32,7 +32,7 @@ class ReactView(APIView):
             Reaction.objects.create(message=message, user=request.user, emoji=emoji)
 
         fresh = (
-            Message.objects.select_related("sender", "reply_to__sender")
+            Message.objects.select_related("sender__profile", "reply_to__sender")
             .prefetch_related("reactions", "mentions")
             .get(pk=pk)
         )

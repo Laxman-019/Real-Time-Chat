@@ -14,7 +14,7 @@ import MessageBubble from "./MessageBubble";
 import GroupInfoModal from "./GroupInfoModal";
 import ChatSearch from "./ChatSearch";
 import ForwardModal from "./ForwardModal";
-import { isRoomOnline } from "../utils/rooms";
+import { isRoomOnline, roomAvatarUrl } from "../utils/rooms";
 
 const NEAR_BOTTOM_PX = 120;
 const TOP_TRIGGER_PX = 80;
@@ -589,7 +589,11 @@ export default function ChatWindow({
 
       <div className="p-4 flex items-center gap-3 border-b border-gray-700">
         <button onClick={onBack} className="md:hidden text-xl pr-1" aria-label="Back">←</button>
-        <Avatar name={room.display_name || "?"} online={isRoomOnline(room, user.id, onlineIds)} />
+        <Avatar
+          name={room.display_name || "?"}
+          src={roomAvatarUrl(room, user.id)}
+          online={isRoomOnline(room, user.id, onlineIds)}
+        />
         <button
           type="button"
           onClick={() => room.is_group && setShowInfo(true)}
@@ -673,6 +677,7 @@ export default function ChatWindow({
                     isMine={m.sender.id === user.id}
                     myId={user.id}
                     showSender={showSender}
+                    isGroup={room.is_group}
                     seenBy={m.sender.id === user.id && !m.is_deleted ? seenByFor(m.id) : null}
                     showSeenLabel={room.is_group && m.id === lastMineId}
                     onDelete={handleDelete}
@@ -806,7 +811,7 @@ export default function ChatWindow({
                     i === mention.index ? "bg-gray-700" : "hover:bg-gray-700"
                   }`}
                 >
-                  <Avatar name={m.username} size="w-6 h-6" />
+                  <Avatar name={m.username} src={m.avatar_url} size="w-6 h-6" />
                   <span className="truncate">{m.username}</span>
                 </button>
               ))}
@@ -892,6 +897,7 @@ export default function ChatWindow({
         <ForwardModal
           message={forwarding}
           rooms={rooms}
+          myId={user.id}
           onClose={() => setForwarding(null)}
           onDone={(count) => {
             setForwarding(null);

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { forwardMessage } from "../api/chat";
 import { attachmentLabel } from "../utils/media";
 import Avatar from "./Avatar";
+import { roomAvatarUrl } from "../utils/rooms";
 
 const MAX_TARGETS = 5;   
 
@@ -10,7 +11,7 @@ const getError = (err) =>
   Object.values(err.response?.data || {}).flat().join(" ") ||
   "Something went wrong. Try again.";
 
-export default function ForwardModal({ message, rooms, onClose, onDone }) {
+export default function ForwardModal({ message, rooms, myId, onClose, onDone }) {
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState(new Set());
   const [busy, setBusy] = useState(false);
@@ -83,7 +84,7 @@ export default function ForwardModal({ message, rooms, onClose, onDone }) {
                 checked={selected.has(r.id)}
                 onChange={() => toggle(r.id)}
               />
-              <Avatar name={r.display_name || "?"} size="w-9 h-9" />
+              <Avatar name={r.display_name || "?"} src={roomAvatarUrl(r, myId)} size="w-9 h-9" />
               <span className="truncate">{r.display_name}</span>
             </label>
           ))}

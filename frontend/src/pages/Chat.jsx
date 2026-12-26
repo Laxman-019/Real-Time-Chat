@@ -11,6 +11,8 @@ import {
   setMuted as saveMuted, showNotification, unlockAudio,
 } from "../utils/notify";
 
+import { useNavigate } from "react-router-dom";
+
 const lastActivity = (room) => room.last_message?.timestamp || room.created_at;
 const byRecent = (a, b) => new Date(lastActivity(b)) - new Date(lastActivity(a));
 
@@ -25,7 +27,8 @@ const byPinnedThenRecent = (a, b) => {
 };
 
 export default function Chat() {
-  const { user, logout } = useAuth();
+  const { user, logout, refreshUser } = useAuth();
+  const navigate = useNavigate();
   const [rooms, setRooms] = useState([]);
   const [loading, setLoading] = useState(true);
   const [activeId, setActiveId] = useState(null);
@@ -124,6 +127,9 @@ export default function Chat() {
     (event) => {
       if (event.type === "room_created") {
         ensureRoom(event.room_id);
+      } else if (event.type === "profile_updated") {
+        loadRooms();   // the server computes private chat names and photos
+        if (event.user_id === user.id) refreshUser();
       } else if (event.type === "room_muted") {
         setRooms((prev) =>
           prev.map((r) => (r.id === event.room_id ? { ...r, is_muted: event.is_muted } : r))
@@ -209,7 +215,7 @@ export default function Chat() {
         if (!fromMe && !msg.is_system) announce(msg, room);
       }
     },
-    [ensureRoom, announce, user.id]
+    [ensureRoom, announce, loadRooms, refreshUser, user.id]
   );
 
   const { onlineIds, lastSeen, requestSnapshot, status } = usePresence(handleUserEvent);
@@ -345,6 +351,7 @@ export default function Chat() {
           onEnableNotifications={enableNotifications}
           onToggleMute={toggleMute}
           onToggleReceipts={toggleReceipts}
+          onOpenProfile={() => navigate("/profile")}
         />
       </aside>
 
