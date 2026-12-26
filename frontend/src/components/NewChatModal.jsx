@@ -7,6 +7,8 @@ const getError = (err) =>
   Object.values(err.response?.data || {}).flat().join(" ") ||
   "Something went wrong. Try again.";
 
+const shownName = (u) => u.display_name || u.username;
+
 export default function NewChatModal({ onClose, onRoomReady }) {
   const [tab, setTab] = useState("private");
   const [users, setUsers] = useState([]);
@@ -85,8 +87,9 @@ export default function NewChatModal({ onClose, onRoomReady }) {
               {users.map((u) => (
                 <label key={u.id} className="flex items-center gap-3 py-2 cursor-pointer">
                   <input type="checkbox" checked={selected.has(u.id)} onChange={() => toggle(u.id)} />
-                  <Avatar name={u.username} size="w-8 h-8" />
-                  <span>{u.username}</span>
+                  <Avatar name={shownName(u)} src={u.avatar_url} size="w-8 h-8" />
+                  <span>{shownName(u)}</span>
+                  {u.display_name && <span className="text-xs text-gray-400">@{u.username}</span>}
                 </label>
               ))}
             </div>
@@ -110,8 +113,9 @@ export default function NewChatModal({ onClose, onRoomReady }) {
                 disabled={busy}
                 className="w-full flex items-center gap-3 p-3 rounded hover:bg-gray-700 text-left disabled:opacity-50"
               >
-                <Avatar name={u.username} />
-                <span>{u.username}</span>
+                <Avatar name={shownName(u)} src={u.avatar_url} />
+                <span>{shownName(u)}</span>
+                {u.display_name && <span className="text-xs text-gray-400">@{u.username}</span>}
               </button>
             ))}
           </div>

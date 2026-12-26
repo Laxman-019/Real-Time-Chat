@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import axios from "axios";
 import { api, BASE_URL } from "../api/axios";
 import { AuthContext } from "./auth";
@@ -34,8 +34,18 @@ export function AuthProvider({ children }) {
     setUser(null);
   };
 
+  
+  const refreshUser = useCallback(async () => {
+    try {
+      const { data } = await api.get("/auth/me/");
+      setUser(data);
+    } catch {
+      /* keep the copy we already have */
+    }
+  }, []);
+
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout }}>
+    <AuthContext.Provider value={{ user, loading, login, register, logout, refreshUser }}>
       {children}
     </AuthContext.Provider>
   );

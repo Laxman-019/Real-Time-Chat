@@ -94,13 +94,15 @@ class RoomSerializer(serializers.ModelSerializer):
         if request:
             for member in obj.members.all():
                 if member.id != request.user.id:
-                    return member.username
+                    profile = getattr(member, "profile", None)
+                    return (profile.display_name if profile else "") or member.username
         return obj.name or "Private chat"
 
     def get_last_message(self, obj):
         msg = (
             obj.messages
             .filter(deleted_at__isnull=True)
+            .select_related("sender__profile", "reply_to__sender")
             .order_by("-timestamp")
             .first()
         )

@@ -21,11 +21,22 @@ class RegisterSerializer(serializers.ModelSerializer):
 
 
 class UserSerializer(serializers.ModelSerializer):
+    display_name = serializers.SerializerMethodField()
+    avatar_url = serializers.SerializerMethodField()
+
     class Meta:
         model = User
-        fields = ("id", "username", "email")
-        
-        
+        fields = ("id", "username", "email", "display_name", "avatar_url")
+
+    def get_display_name(self, obj):
+        profile = getattr(obj, "profile", None)
+        return profile.display_name if profile else ""
+
+    def get_avatar_url(self, obj):
+        profile = getattr(obj, "profile", None)
+        return profile.avatar.url if profile and profile.avatar else None
+
+
 class MemberSerializer(UserSerializer):
     last_seen = serializers.SerializerMethodField()
 

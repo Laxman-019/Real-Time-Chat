@@ -145,10 +145,15 @@ export default function GroupInfoModal({ room, user, onlineIds, onClose, onRoomC
           </p>
           {room.members.map((m) => (
             <div key={m.id} className="flex items-center gap-3 px-4 py-2">
-              <Avatar name={m.username} size="w-9 h-9" online={onlineIds.has(m.id)} />
+              <Avatar
+                name={m.display_name || m.username}
+                src={m.avatar_url}
+                size="w-9 h-9"
+                online={onlineIds.has(m.id)}
+              />
               <div className="flex-1 min-w-0">
                 <p className="truncate">
-                  {m.username}
+                  {m.display_name || m.username}
                   {m.id === user.id && " (you)"}
                 </p>
                 {m.id === room.created_by && <p className="text-xs text-blue-300">Admin</p>}
@@ -178,8 +183,8 @@ export default function GroupInfoModal({ room, user, onlineIds, onClose, onRoomC
                     checked={selected.has(u.id)}
                     onChange={() => toggle(u.id)}
                   />
-                  <Avatar name={u.username} size="w-8 h-8" />
-                  <span>{u.username}</span>
+                  <Avatar name={u.display_name || u.username} src={u.avatar_url} size="w-8 h-8" />
+                  <span>{u.display_name || u.username}</span>
                 </label>
               ))}
               <div className="p-3 flex gap-2">

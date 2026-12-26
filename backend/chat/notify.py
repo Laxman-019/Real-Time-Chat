@@ -1,5 +1,6 @@
 import logging
 
+from django.contrib.auth.models import User
 
 import json
 from rest_framework.renderers import JSONRenderer
@@ -96,3 +97,12 @@ def notify_room_pinned(user, room_id, pinned_at):
         f"user_{user.id}",
         {"type": "room.pinned", "room_id": room_id, "pinned_at": pinned_at},
     )
+    
+
+def notify_profile_updated(user):
+    ids = set(
+        User.objects.filter(chat_rooms__in=user.chat_rooms.all()).values_list("id", flat=True)
+    )
+    ids.add(user.id)
+    for user_id in ids:
+        _send_group(f"user_{user_id}", {"type": "profile.updated", "user_id": user.id})

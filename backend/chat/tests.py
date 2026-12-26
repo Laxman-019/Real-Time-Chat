@@ -20,7 +20,7 @@ from django.core.cache import cache
 from django.test import TransactionTestCase, override_settings
 
 from asgiref.sync import sync_to_async
-from .notify import notify_room_created, notify_room_read
+from .notify import notify_profile_updated, notify_room_created, notify_room_read
 from .services import save_mentions
 
 LOCAL_BACKENDS = dict(
@@ -778,6 +778,25 @@ class PresenceTests(TransactionTestCase):
         self.assertIsNone(await get_seen())
         await ca.disconnect()
         self.assertIsNotNone(await get_seen())
+        
+    async def test_profile_update_notifies_contacts_and_my_other_tabs(self):
+        ca = await self.connect_user(self.a)
+        await ca.receive_json_from()
+        cb = await self.connect_user(self.b)
+        await cb.receive_json_from()
+        await ca.receive_json_from()          
+        cc = await self.connect_user(self.c)  
+        await cc.receive_json_from()
+
+        await sync_to_async(notify_profile_updated)(self.b)
+
+        expected = {"type": "profile_updated", "user_id": self.b.id}
+        self.assertEqual(await ca.receive_json_from(), expected)
+        self.assertEqual(await cb.receive_json_from(), expected)
+        self.assertTrue(await cc.receive_nothing())
+
+        for comm in (ca, cb, cc):
+            await comm.disconnect()
 
 
 TEST_MEDIA = tempfile.mkdtemp()
