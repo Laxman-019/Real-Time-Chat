@@ -9,6 +9,10 @@ const { refreshUser } = vi.hoisted(() => ({ refreshUser: vi.fn() }));
 
 vi.mock("../api/profile", () => ({ fetchProfile: vi.fn(), saveProfile: vi.fn() }));
 vi.mock("../context/auth", () => ({ useAuth: () => ({ refreshUser }) }));
+vi.mock("../api/blocks", () => ({
+  fetchBlocks: vi.fn().mockResolvedValue([]),
+  unblockUser: vi.fn(),
+}));
 
 const profile = {
   id: 1,

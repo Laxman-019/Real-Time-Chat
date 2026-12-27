@@ -1,17 +1,18 @@
 from django.contrib.auth.models import User
 from django.core.files.storage import default_storage
+from django.shortcuts import get_object_or_404
 from rest_framework import generics, permissions
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from chat.notify import notify_profile_updated
+from chat.notify import notify_block_changed, notify_profile_updated
 
 from .avatars import validate_avatar
-from .models import Profile
+from .models import Block, Profile
 from .serializers import RegisterSerializer, UserSerializer
 
-MAX_NAME = 50   
+MAX_NAME = 50   # keep in sync with src/pages/Profile.jsx
 MAX_BIO = 200
 
 
@@ -133,3 +134,36 @@ class ProfileView(APIView):
             notify_profile_updated(request.user)
 
         return Response(profile_payload(request.user))
+
+
+class BlockListView(APIView):
+    """GET the people I blocked. POST {"user_id": 3} to block someone."""
+
+    def get(self, request):
+        blocks = (
+            Block.objects.filter(blocker=request.user)
+            .select_related("blocked__profile")
+            .order_by("-created_at")
+        )
+        return Response([UserSerializer(b.blocked).data for b in blocks])
+
+    def post(self, request):
+        try:
+            user_id = int(request.data.get("user_id"))
+        except (TypeError, ValueError):
+            return Response({"detail": "A valid user_id is required."}, status=400)
+        if user_id == request.user.id:
+            return Response({"detail": "You cannot block yourself."}, status=400)
+
+        target = get_object_or_404(User.objects.select_related("profile"), id=user_id)
+        _, created = Block.objects.get_or_create(blocker=request.user, blocked=target)
+        notify_block_changed([request.user.id, target.id])
+        return Response(UserSerializer(target).data, status=201 if created else 200)
+
+
+class BlockDetailView(APIView):
+    def delete(self, request, user_id):
+        deleted, _ = Block.objects.filter(blocker=request.user, blocked_id=user_id).delete()
+        if deleted:
+            notify_block_changed([request.user.id, user_id])
+        return Response(status=204)

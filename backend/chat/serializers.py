@@ -1,6 +1,7 @@
 from django.contrib.auth.models import User
 from rest_framework import serializers
 
+from users.blocks import block_sets_for_request
 from users.serializers import MemberSerializer, UserSerializer
 
 from .models import Message, Room, RoomRead
@@ -76,6 +77,7 @@ class RoomSerializer(serializers.ModelSerializer):
     read_state = serializers.SerializerMethodField()
     has_mention = serializers.SerializerMethodField()
     is_muted = serializers.SerializerMethodField()
+    is_blocked = serializers.SerializerMethodField()
     pinned_at = serializers.SerializerMethodField()
 
     class Meta:
@@ -83,7 +85,7 @@ class RoomSerializer(serializers.ModelSerializer):
         fields = (
             "id", "name", "is_group", "members",
             "display_name", "last_message", "unread_count",
-            "has_mention", "is_muted", "pinned_at",
+            "has_mention", "is_muted", "is_blocked", "pinned_at",
             "read_state", "created_by", "created_at",
         )
 
@@ -148,6 +150,15 @@ class RoomSerializer(serializers.ModelSerializer):
                 else None
             )
         return value.isoformat() if value else None
+
+    def get_is_blocked(self, obj):
+        if obj.is_group:
+            return False
+        request = self.context.get("request")
+        if request is None:
+            return False
+        mine, _ = block_sets_for_request(request)
+        return any(m.id in mine for m in obj.members.all() if m.id != request.user.id)
 
 
 class CreateGroupSerializer(serializers.Serializer):

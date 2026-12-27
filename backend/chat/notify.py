@@ -106,3 +106,9 @@ def notify_profile_updated(user):
     ids.add(user.id)
     for user_id in ids:
         _send_group(f"user_{user_id}", {"type": "profile.updated", "user_id": user.id})
+        
+        
+def notify_block_changed(user_ids):
+    """Both people refresh their chats and presence. The event doesn't say who blocked whom."""
+    for user_id in set(user_ids):
+        _send_group(f"user_{user_id}", {"type": "block.changed"})
