@@ -2,6 +2,8 @@ from django.contrib.auth.models import User
 from django.contrib.auth.password_validation import validate_password
 from rest_framework import serializers
 
+from .blocks import block_sets_for_request
+
 
 class RegisterSerializer(serializers.ModelSerializer):
     password = serializers.CharField(write_only=True, validators=[validate_password])
@@ -44,5 +46,10 @@ class MemberSerializer(UserSerializer):
         fields = UserSerializer.Meta.fields + ("last_seen",)
 
     def get_last_seen(self, obj):
+        request = self.context.get("request")
+        if request is not None:
+            mine, theirs = block_sets_for_request(request)
+            if obj.id in mine or obj.id in theirs:
+                return None   # blocked either way: last seen is hidden
         profile = getattr(obj, "profile", None)
         return profile.last_seen if profile else None

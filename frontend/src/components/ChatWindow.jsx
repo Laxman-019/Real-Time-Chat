@@ -4,6 +4,7 @@ import {
 import {
   deleteMessage, editMessage, fetchMessages, fetchRoom, markRead, muteRoom, reactToMessage, uploadAttachment,
 } from "../api/chat";
+import { blockUser, unblockUser } from "../api/blocks";
 import { ALLOWED_TYPES, MAX_BYTES, attachmentLabel, formatDuration, formatSize } from "../utils/media";
 import useVoiceRecorder, { extensionFor, voiceSupported } from "../hooks/useVoiceRecorder";
 import useChatSocket from "../hooks/useChatSocket";
@@ -20,7 +21,7 @@ const NEAR_BOTTOM_PX = 120;
 const TOP_TRIGGER_PX = 80;
 
 export default function ChatWindow({
-  room, rooms = [], user, onlineIds, lastSeen = {}, onBack, onNewMessage, onRead, onRoomChanged, onLeft, onMuteChange,
+  room, rooms = [], user, onlineIds, lastSeen = {}, onBack, onNewMessage, onRead, onRoomChanged, onLeft, onMuteChange, onBlockChange,
 }) {
   const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -560,6 +561,26 @@ export default function ChatWindow({
     }
   };
 
+  const toggleBlock = async () => {
+    if (!other) return;
+    const blocking = !room.is_blocked;
+    const name = other.display_name || other.username;
+    if (
+      blocking &&
+      !window.confirm(`Block ${name}? They won't be able to message you or see when you're online.`)
+    ) {
+      return;
+    }
+    try {
+      if (blocking) await blockUser(other.id);
+      else await unblockUser(other.id);
+      onBlockChange(other.id, blocking);
+      setError("");
+    } catch {
+      setError(blocking ? "Could not block this person." : "Could not unblock this person.");
+    }
+  };
+
   const topStrip = loading
     ? "Loading messages..."
     : loadingOlder
@@ -618,6 +639,16 @@ export default function ChatWindow({
         >
           {room.is_muted ? "🔕" : "🔔"}
         </button>
+        {other && (
+          <button
+            onClick={toggleBlock}
+            aria-label={room.is_blocked ? "Unblock user" : "Block user"}
+            title={room.is_blocked ? "Unblock this person" : "Block this person"}
+            className="px-2 py-1 rounded hover:bg-gray-800"
+          >
+            {room.is_blocked ? "✅" : "🚫"}
+          </button>
+        )}
       </div>
 
       {showSearch && (
@@ -767,7 +798,19 @@ export default function ChatWindow({
         </div>
       )}
 
-      {recorder.recording ? (
+      {room.is_blocked ? (
+        <div className="p-4 border-t border-gray-700 flex items-center justify-between gap-3 text-sm text-gray-300">
+          <span>
+            You blocked {other?.display_name || other?.username}. You can't exchange messages.
+          </span>
+          <button
+            onClick={toggleBlock}
+            className="shrink-0 px-3 py-2 rounded bg-gray-700 hover:bg-gray-600"
+          >
+            Unblock
+          </button>
+        </div>
+      ) : recorder.recording ? (
         <div className="p-3 flex items-center gap-3 border-t border-gray-700">
           <span className="w-3 h-3 rounded-full bg-red-500 animate-pulse" />
           <span className="font-mono text-sm">{formatDuration(recorder.elapsed)}</span>

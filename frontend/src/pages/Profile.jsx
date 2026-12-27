@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { fetchProfile, saveProfile } from "../api/profile";
 import Avatar from "../components/Avatar";
 import { useAuth } from "../context/auth";
+import BlockedUsers from "../components/BlockedUsers";
 
 const AVATAR_TYPES = ["image/jpeg", "image/png", "image/webp"];  
 const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
@@ -234,6 +235,8 @@ export default function Profile() {
             </button>
           </form>
         )}
+
+        {profile && <BlockedUsers />}
       </div>
     </div>
   );

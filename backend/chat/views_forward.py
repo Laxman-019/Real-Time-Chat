@@ -6,6 +6,8 @@ from django.shortcuts import get_object_or_404
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from users.blocks import BLOCK_MESSAGES, private_block_reason
+
 from .models import Message, Room
 from .notify import notify_message_created
 
@@ -32,6 +34,11 @@ class ForwardMessageView(APIView):
         rooms = list(Room.objects.filter(members=request.user, id__in=ids))
         if len(rooms) != len(ids):
             return Response({"detail": "You can only forward to chats you belong to."}, status=400)
+
+        for room in rooms:
+            reason = private_block_reason(room, request.user)
+            if reason:
+                return Response({"detail": BLOCK_MESSAGES[reason]}, status=403)
 
         try:
             with transaction.atomic():

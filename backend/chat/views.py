@@ -14,6 +14,8 @@ from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
+from users.blocks import BLOCK_MESSAGES, blocked_either_way_ids, private_block_reason
+
 from .models import Message, Room, RoomRead
 from .notify import (
     notify_message_created, notify_message_deleted, notify_message_edited,
@@ -115,6 +117,8 @@ class PrivateRoomView(APIView):
         )
         created = False
         if room is None:
+            if other.id in blocked_either_way_ids(request.user):
+                return Response({"detail": "You can't message this person."}, status=403)
             room = Room.objects.create(is_group=False, created_by=request.user)
             room.members.add(request.user, other)
             notify_room_created(room, request.user)
@@ -237,6 +241,10 @@ class MessageUploadView(APIView):
 
     def post(self, request, room_id):
         room = get_object_or_404(Room.objects.filter(members=request.user), id=room_id)
+
+        reason = private_block_reason(room, request.user)
+        if reason:
+            return Response({"detail": BLOCK_MESSAGES[reason]}, status=403)
 
         upload = request.FILES.get("file")
         if upload is None:

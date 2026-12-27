@@ -16,6 +16,8 @@ from users.models import Profile
 
 from .models import Message, Room
 
+from users.blocks import BLOCK_MESSAGES, blocked_either_way_ids, private_block_reason
+
 MAX_LENGTH = 2000
 TYPING_MIN_INTERVAL = 1.0
 SNAPSHOT_MIN_INTERVAL = 1.0
@@ -84,6 +86,10 @@ class ChatConsumer(AsyncWebsocketConsumer):
         if not await self.is_member():
             return await self.close()
 
+        reason = await self.block_reason()
+        if reason:
+            return await self.send_error(BLOCK_MESSAGES[reason])
+
         message, member_ids = await self.save_message(text, reply_to)
 
         await self.channel_layer.group_send(
@@ -147,6 +153,11 @@ class ChatConsumer(AsyncWebsocketConsumer):
     @database_sync_to_async
     def is_member(self):
         return Room.objects.filter(id=self.room_id, members=self.user).exists()
+
+    @database_sync_to_async
+    def block_reason(self):
+        room = Room.objects.filter(id=self.room_id).first()
+        return private_block_reason(room, self.user) if room else None
 
     @database_sync_to_async
     def save_message(self, text, reply_to=None):
@@ -277,6 +288,9 @@ class UserConsumer(AsyncWebsocketConsumer):
             "user_id": event["user_id"],
         }))
 
+    async def block_changed(self, event):
+        await self.send(text_data=json.dumps({"type": "block_changed"}))
+
     @database_sync_to_async
     def touch_last_seen(self):
         Profile.objects.update_or_create(
@@ -285,13 +299,13 @@ class UserConsumer(AsyncWebsocketConsumer):
 
     @database_sync_to_async
     def get_contact_ids(self):
-        """Everyone who shares at least one room with me."""
-        return list(
+        """Everyone who shares a room with me, minus anyone blocked either way (presence is hidden)."""
+        ids = set(
             User.objects.filter(chat_rooms__in=self.user.chat_rooms.all())
             .exclude(id=self.user.id)
             .values_list("id", flat=True)
-            .distinct()
         )
+        return list(ids - blocked_either_way_ids(self.user))
 
     @sync_to_async
     def mark_online(self):

@@ -127,6 +127,9 @@ export default function Chat() {
     (event) => {
       if (event.type === "room_created") {
         ensureRoom(event.room_id);
+      } else if (event.type === "block_changed") {
+        loadRooms();   // is_blocked and last seen come from the server
+        snapshotRef.current();   // presence is hidden or restored between the two people
       } else if (event.type === "profile_updated") {
         loadRooms();   // the server computes private chat names and photos
         if (event.user_id === user.id) refreshUser();
@@ -258,6 +261,14 @@ export default function Chat() {
     setRooms((prev) => prev.map((r) => (r.id === fresh.id ? fresh : r)));
   }, []);
 
+  const handleBlockChange = useCallback((userId, blocked) => {
+    setRooms((prev) =>
+      prev.map((r) =>
+        !r.is_group && r.members.some((m) => m.id === userId) ? { ...r, is_blocked: blocked } : r
+      )
+    );
+  }, []);
+
   const handleLeft = useCallback((roomId) => {
     setRooms((prev) => prev.filter((r) => r.id !== roomId));
     setActiveId(null);
@@ -369,6 +380,7 @@ export default function Chat() {
             onRead={handleRead}
             onMuteChange={handleMuteChange}
             onRoomChanged={handleRoomChanged}
+            onBlockChange={handleBlockChange}
             onLeft={handleLeft}
           />
         ) : (
