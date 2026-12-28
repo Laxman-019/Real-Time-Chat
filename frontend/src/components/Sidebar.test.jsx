@@ -88,6 +88,20 @@ describe("Sidebar", () => {
     expect(screen.getByText("This message was deleted")).toBeInTheDocument();
   });
 
+  it("shows a saved draft instead of the last message", () => {
+    setup([makeRoom(1, "anna"), makeRoom(2, "ben")], { drafts: { 1: "see you at 5" } });
+    expect(screen.getByText("Draft:")).toBeInTheDocument();
+    expect(screen.getByText("see you at 5")).toBeInTheDocument();
+    expect(screen.queryByText("hello from anna")).toBeNull();
+    expect(screen.getByText("hello from ben")).toBeInTheDocument();   // other chats are unaffected
+  });
+
+  it("ignores a draft that is only whitespace", () => {
+    setup([makeRoom(1, "anna")], { drafts: { 1: "   " } });
+    expect(screen.queryByText("Draft:")).toBeNull();
+    expect(screen.getByText("hello from anna")).toBeInTheDocument();
+  });
+
   it("shows unread badges, gray for muted chats", () => {
     setup([
       makeRoom(1, "anna", { unread_count: 3 }),

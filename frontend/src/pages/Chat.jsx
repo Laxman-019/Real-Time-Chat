@@ -1,17 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { fetchRoom, fetchRooms, fetchSettings, pinRoom, updateSettings } from "../api/chat";
 import ChatWindow from "../components/ChatWindow";
 import NewChatModal from "../components/NewChatModal";
 import Sidebar from "../components/Sidebar";
 import { useAuth } from "../context/auth";
 import usePresence from "../hooks/usePresence";
+import { loadDrafts, saveDrafts, withDraft } from "../utils/drafts";
 import { attachmentLabel } from "../utils/media";
 import {
   askPermission, getPermission, isMuted, playPing,
   setMuted as saveMuted, showNotification, unlockAudio,
 } from "../utils/notify";
-
-import { useNavigate } from "react-router-dom";
 
 const lastActivity = (room) => room.last_message?.timestamp || room.created_at;
 const byRecent = (a, b) => new Date(lastActivity(b)) - new Date(lastActivity(a));
@@ -37,6 +37,7 @@ export default function Chat() {
   const [muted, setMutedState] = useState(isMuted);
   const [receipts, setReceipts] = useState(true);
   const [notice, setNotice] = useState("");
+  const [drafts, setDrafts] = useState(() => loadDrafts(user.id));
 
   const activeIdRef = useRef(null);
   const roomsRef = useRef([]);
@@ -45,6 +46,9 @@ export default function Chat() {
 
   useEffect(() => { activeIdRef.current = activeId; }, [activeId]);
   useEffect(() => { roomsRef.current = rooms; }, [rooms]);
+
+  // Keep drafts in localStorage so they survive a reload
+  useEffect(() => { saveDrafts(user.id, drafts); }, [drafts, user.id]);
 
   // Browsers only allow sound after a user gesture
   useEffect(() => {
@@ -123,6 +127,10 @@ export default function Chat() {
     [user.id]
   );
 
+  const handleDraftChange = useCallback((roomId, value) => {
+    setDrafts((prev) => withDraft(prev, roomId, value));
+  }, []);
+
   const handleUserEvent = useCallback(
     (event) => {
       if (event.type === "room_created") {
@@ -155,6 +163,7 @@ export default function Chat() {
       } else if (event.type === "room_removed") {
         setRooms((prev) => prev.filter((r) => r.id !== event.room_id));
         setActiveId((cur) => (cur === event.room_id ? null : cur));
+        setDrafts((prev) => withDraft(prev, event.room_id, ""));
       } else if (event.type === "room_read") {
         setRooms((prev) =>
           prev.map((r) =>
@@ -253,12 +262,18 @@ export default function Chat() {
     );
   }, []);
 
-  const handleMuteChange = useCallback((roomId, muted) => {
-    setRooms((prev) => prev.map((r) => (r.id === roomId ? { ...r, is_muted: muted } : r)));
-  }, []);
-
   const handleRoomChanged = useCallback((fresh) => {
     setRooms((prev) => prev.map((r) => (r.id === fresh.id ? fresh : r)));
+  }, []);
+
+  const handleLeft = useCallback((roomId) => {
+    setRooms((prev) => prev.filter((r) => r.id !== roomId));
+    setActiveId(null);
+    setDrafts((prev) => withDraft(prev, roomId, ""));
+  }, []);
+
+  const handleMuteChange = useCallback((roomId, muted) => {
+    setRooms((prev) => prev.map((r) => (r.id === roomId ? { ...r, is_muted: muted } : r)));
   }, []);
 
   const handleBlockChange = useCallback((userId, blocked) => {
@@ -267,11 +282,6 @@ export default function Chat() {
         !r.is_group && r.members.some((m) => m.id === userId) ? { ...r, is_blocked: blocked } : r
       )
     );
-  }, []);
-
-  const handleLeft = useCallback((roomId) => {
-    setRooms((prev) => prev.filter((r) => r.id !== roomId));
-    setActiveId(null);
   }, []);
 
   const handleRoomReady = (room) => {
@@ -330,6 +340,7 @@ export default function Chat() {
     [flash]
   );
 
+  // Muted chats don't count towards the tab title
   const totalUnread = rooms.reduce(
     (n, r) => (r.is_muted ? n : n + (r.unread_count || 0)),
     0
@@ -347,8 +358,6 @@ export default function Chat() {
       >
         <Sidebar
           rooms={sortedRooms}
-          notice={notice}
-          onTogglePin={togglePin}
           loading={loading}
           activeId={activeId}
           user={user}
@@ -356,12 +365,15 @@ export default function Chat() {
           permission={permission}
           muted={muted}
           receipts={receipts}
+          notice={notice}
+          drafts={drafts}
           onSelect={setActiveId}
           onNewChat={() => setShowModal(true)}
           onLogout={logout}
           onEnableNotifications={enableNotifications}
           onToggleMute={toggleMute}
           onToggleReceipts={toggleReceipts}
+          onTogglePin={togglePin}
           onOpenProfile={() => navigate("/profile")}
         />
       </aside>
@@ -375,13 +387,15 @@ export default function Chat() {
             user={user}
             onlineIds={onlineIds}
             lastSeen={lastSeen}
+            draft={drafts[activeRoom.id] || ""}
+            onDraftChange={handleDraftChange}
             onBack={() => setActiveId(null)}
             onNewMessage={handleNewMessage}
             onRead={handleRead}
-            onMuteChange={handleMuteChange}
             onRoomChanged={handleRoomChanged}
-            onBlockChange={handleBlockChange}
             onLeft={handleLeft}
+            onMuteChange={handleMuteChange}
+            onBlockChange={handleBlockChange}
           />
         ) : (
           <div className="flex-1 flex items-center justify-center text-gray-500">

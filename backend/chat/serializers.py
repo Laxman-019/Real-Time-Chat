@@ -48,16 +48,6 @@ class MessageSerializer(serializers.ModelSerializer):
             "attachment_type": "" if deleted else original.attachment_type,
         }
 
-    def to_representation(self, instance):
-        data = super().to_representation(instance)
-        if instance.deleted_at is not None:
-            data["text"] = ""
-            data["attachment_name"] = ""
-            data["attachment_type"] = ""
-            data["attachment_size"] = None
-            data["attachment_duration"] = None
-        return data
-
     def get_reactions(self, obj):
         if obj.deleted_at is not None:
             return []
@@ -68,17 +58,28 @@ class MessageSerializer(serializers.ModelSerializer):
             return []
         return [{"id": u.id, "username": u.username} for u in obj.mentions.all()]
 
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        if instance.deleted_at is not None:
+            data["text"] = ""
+            data["attachment_name"] = ""
+            data["attachment_type"] = ""
+            data["attachment_size"] = None
+            data["attachment_duration"] = None
+        return data
+
 
 class RoomSerializer(serializers.ModelSerializer):
     members = MemberSerializer(many=True, read_only=True)
     display_name = serializers.SerializerMethodField()
     last_message = serializers.SerializerMethodField()
     unread_count = serializers.SerializerMethodField()
-    read_state = serializers.SerializerMethodField()
     has_mention = serializers.SerializerMethodField()
     is_muted = serializers.SerializerMethodField()
     is_blocked = serializers.SerializerMethodField()
     pinned_at = serializers.SerializerMethodField()
+    read_state = serializers.SerializerMethodField()
+    my_last_read_id = serializers.SerializerMethodField()
 
     class Meta:
         model = Room
@@ -86,7 +87,7 @@ class RoomSerializer(serializers.ModelSerializer):
             "id", "name", "is_group", "members",
             "display_name", "last_message", "unread_count",
             "has_mention", "is_muted", "is_blocked", "pinned_at",
-            "read_state", "created_by", "created_at",
+            "read_state", "my_last_read_id", "created_by", "created_at",
         )
 
     def get_display_name(self, obj):
@@ -117,17 +118,9 @@ class RoomSerializer(serializers.ModelSerializer):
         request = self.context.get("request")
         return unread_count_for(obj, request.user) if request else 0
 
-    def get_read_state(self, obj):
-        state = {}
-        for r in obj.reads.all():
-            profile = getattr(r.user, "profile", None)
-            if profile is None or profile.send_receipts:
-                state[str(r.user_id)] = r.last_read_id
-        return state
-
     def get_has_mention(self, obj):
         return bool(getattr(obj, "has_mention", False))
-    
+
     def get_is_muted(self, obj):
         annotated = getattr(obj, "is_muted", None)
         if annotated is not None:
@@ -136,7 +129,16 @@ class RoomSerializer(serializers.ModelSerializer):
         if not request:
             return False
         return RoomRead.objects.filter(room=obj, user=request.user, muted=True).exists()
-    
+
+    def get_is_blocked(self, obj):
+        if obj.is_group:
+            return False
+        request = self.context.get("request")
+        if request is None:
+            return False
+        mine, _ = block_sets_for_request(request)
+        return any(m.id in mine for m in obj.members.all() if m.id != request.user.id)
+
     def get_pinned_at(self, obj):
         if "pinned_at" in obj.__dict__:   # annotated by my_rooms
             value = obj.pinned_at
@@ -151,14 +153,28 @@ class RoomSerializer(serializers.ModelSerializer):
             )
         return value.isoformat() if value else None
 
-    def get_is_blocked(self, obj):
-        if obj.is_group:
-            return False
+    def get_read_state(self, obj):
+        state = {}
+        for r in obj.reads.all():
+            profile = getattr(r.user, "profile", None)
+            if profile is None or profile.send_receipts:
+                state[str(r.user_id)] = r.last_read_id
+        return state
+
+    def get_my_last_read_id(self, obj):
+        """My own read position. Unlike read_state, it never depends on the receipts setting."""
+        annotated = getattr(obj, "last_read", None)
+        if annotated is not None:
+            return annotated
         request = self.context.get("request")
-        if request is None:
-            return False
-        mine, _ = block_sets_for_request(request)
-        return any(m.id in mine for m in obj.members.all() if m.id != request.user.id)
+        if not request:
+            return 0
+        return (
+            RoomRead.objects.filter(room=obj, user=request.user)
+            .values_list("last_read_id", flat=True)
+            .first()
+            or 0
+        )
 
 
 class CreateGroupSerializer(serializers.Serializer):
