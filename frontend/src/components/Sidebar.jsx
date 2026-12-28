@@ -11,7 +11,7 @@ function matches(room, q) {
 }
 
 export default function Sidebar({
-  rooms, activeId, loading, user, onlineIds, permission, muted, receipts, notice,
+  rooms, activeId, loading, user, onlineIds, permission, muted, receipts, notice, drafts = {},
   onSelect, onNewChat, onLogout, onEnableNotifications, onToggleMute, onToggleReceipts,
   onTogglePin, onOpenProfile,
 }) {
@@ -106,6 +106,7 @@ export default function Sidebar({
           const last = room.last_message;
           const unread = room.unread_count || 0;
           const pinned = Boolean(room.pinned_at);
+          const draft = (drafts[room.id] || "").trim();
           const lastBody = last
             ? last.text || attachmentLabel(last.attachment_type, last.attachment_name)
             : "";
@@ -139,7 +140,14 @@ export default function Sidebar({
                     {room.is_muted && <span className="ml-1 text-xs text-gray-500">🔕</span>}
                   </p>
                   <p className={`text-sm truncate ${unread > 0 ? "text-gray-200" : "text-gray-400"}`}>
-                    {preview}
+                    {draft ? (
+                      <>
+                        <span className="text-red-400">Draft: </span>
+                        {draft}
+                      </>
+                    ) : (
+                      preview
+                    )}
                   </p>
                 </div>
                 {pinned && (

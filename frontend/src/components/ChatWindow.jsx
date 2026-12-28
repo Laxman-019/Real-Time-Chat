@@ -2,37 +2,45 @@ import {
   Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
 } from "react";
 import {
-  deleteMessage, editMessage, fetchMessages, fetchRoom, markRead, muteRoom, reactToMessage, uploadAttachment,
+  deleteMessage, editMessage, fetchMessages, fetchRoom, markRead, muteRoom, reactToMessage,
+  uploadAttachment,
 } from "../api/chat";
 import { blockUser, unblockUser } from "../api/blocks";
-import { ALLOWED_TYPES, MAX_BYTES, attachmentLabel, formatDuration, formatSize } from "../utils/media";
-import useVoiceRecorder, { extensionFor, voiceSupported } from "../hooks/useVoiceRecorder";
+import {
+  ALLOWED_TYPES, MAX_BYTES, attachmentLabel, formatDuration, formatSize,
+} from "../utils/media";
 import useChatSocket from "../hooks/useChatSocket";
+import useVoiceRecorder, { extensionFor, voiceSupported } from "../hooks/useVoiceRecorder";
 import { dayKey, dayLabel, lastSeenLabel } from "../utils/dates";
+import { isRoomOnline, roomAvatarUrl } from "../utils/rooms";
+import { countUnread, firstUnreadId, reachesReadPosition } from "../utils/unread";
 import EmojiPicker from "./EmojiPicker";
 import Avatar from "./Avatar";
 import MessageBubble from "./MessageBubble";
 import GroupInfoModal from "./GroupInfoModal";
 import ChatSearch from "./ChatSearch";
 import ForwardModal from "./ForwardModal";
-import { isRoomOnline, roomAvatarUrl } from "../utils/rooms";
 
 const NEAR_BOTTOM_PX = 120;
 const TOP_TRIGGER_PX = 80;
+const MAX_INITIAL_PAGES = 10;   // while looking for the first unread message (about 300 messages)
+const UNREAD_CONTEXT_PX = 48;   // a little history stays visible above the divider
 
 export default function ChatWindow({
-  room, rooms = [], user, onlineIds, lastSeen = {}, onBack, onNewMessage, onRead, onRoomChanged, onLeft, onMuteChange, onBlockChange,
+  room, rooms = [], user, onlineIds, lastSeen = {}, draft = "", onDraftChange, onBack,
+  onNewMessage, onRead, onRoomChanged, onLeft, onMuteChange, onBlockChange,
 }) {
   const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState("");
-  const [text, setText] = useState("");
+  const [text, setText] = useState(draft);   // starts from the saved draft for this chat
   const [unseen, setUnseen] = useState(0);
   const [typing, setTyping] = useState({});
   const [atBottom, setAtBottom] = useState(true);
   const [reads, setReads] = useState(() => room.read_state || {});
+  const [unread, setUnread] = useState(null);   // { baseline, count } for the "new messages" divider
   const lastMarkedRef = useRef(0);
   const typingTimers = useRef({});
   const lastTypingSent = useRef(0);
@@ -43,9 +51,9 @@ export default function ChatWindow({
   const [replyTo, setReplyTo] = useState(null);
   const [showInfo, setShowInfo] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
-  const [mention, setMention] = useState(null);   // { start, query, index } while typing "@..."
   const [forwarding, setForwarding] = useState(null);
   const [notice, setNotice] = useState("");
+  const [mention, setMention] = useState(null);   // { start, query, index } while typing "@..."
   const fileInputRef = useRef(null);
 
   const listRef = useRef(null);
@@ -56,6 +64,12 @@ export default function ChatWindow({
   const prevPosRef = useRef({ height: 0, top: 0 });
   const loadingOlderRef = useRef(false);
   const hadDisconnectRef = useRef(false);
+
+  // Every change to the message box also updates the saved draft
+  const updateText = (value) => {
+    setText(value);
+    onDraftChange?.(room.id, value);
+  };
 
   const addMessages = useCallback((incoming) => {
     setMessages((prev) => {
@@ -102,11 +116,6 @@ export default function ChatWindow({
       .catch(() => {});
   }, [room.id]);
 
-  // The room object in the sidebar can be stale, so get fresh read positions
-  useEffect(() => {
-    loadReads();
-  }, [loadReads]);
-
   // Live events
   const handleEvent = useCallback(
     (event) => {
@@ -126,6 +135,10 @@ export default function ChatWindow({
         markDeleted(event.message_id);
       } else if (event.type === "message_edited") {
         addMessages([event.message]); // merges by id, so it replaces the old version
+      } else if (event.type === "message_reacted") {
+        setMessages((prev) =>
+          prev.map((m) => (m.id === event.message_id ? { ...m, reactions: event.reactions } : m))
+        );
       } else if (event.type === "read_receipt") {
         setReads((prev) => {
           const current = prev[event.user_id] || 0;
@@ -133,10 +146,6 @@ export default function ChatWindow({
             ? { ...prev, [event.user_id]: event.last_read_id }
             : prev;
         });
-      } else if (event.type === "message_reacted") {
-        setMessages((prev) =>
-          prev.map((m) => (m.id === event.message_id ? { ...m, reactions: event.reactions } : m))
-        );
       } else if (event.type === "error") {
         setError(event.detail);
       }
@@ -146,12 +155,21 @@ export default function ChatWindow({
 
   const { status, send, sendTyping } = useChatSocket(room.id, handleEvent);
 
+  // After new content renders: jump to the bottom, to the unread divider, or keep the scroll position
   useLayoutEffect(() => {
     const el = listRef.current;
     if (!el) return;
     if (scrollActionRef.current === "bottom") {
       el.scrollTop = el.scrollHeight;
       setUnseen(0);
+    } else if (scrollActionRef.current === "unread") {
+      const divider = el.querySelector("[data-unread-divider]");
+      if (divider) {
+        const offset = divider.getBoundingClientRect().top - el.getBoundingClientRect().top;
+        el.scrollTop += offset - UNREAD_CONTEXT_PX;
+      } else {
+        el.scrollTop = el.scrollHeight;
+      }
     } else if (scrollActionRef.current === "preserve") {
       const { height, top } = prevPosRef.current;
       el.scrollTop = el.scrollHeight - height + top;
@@ -159,15 +177,47 @@ export default function ChatWindow({
     scrollActionRef.current = null;
   }, [messages]);
 
+  // Opening a chat: load the latest messages and my read position together, then reach back
+  // far enough to find the first unread message
   useEffect(() => {
     let cancelled = false;
     pageRef.current = 1;
-    fetchMessages(room.id, 1)
-      .then((data) => {
+
+    const load = async () => {
+      const [first, fresh] = await Promise.all([
+        fetchMessages(room.id, 1),
+        fetchRoom(room.id).catch(() => null),
+      ]);
+      const baseline = fresh ? fresh.my_last_read_id : null;
+
+      let page = 1;
+      let all = first.results;
+      let more = Boolean(first.next);
+      while (
+        baseline != null &&
+        !reachesReadPosition(all, baseline, more) &&
+        page < MAX_INITIAL_PAGES
+      ) {
+        const older = await fetchMessages(room.id, page + 1);
+        page += 1;
+        all = all.concat(older.results);
+        more = Boolean(older.next);
+      }
+      return { all, more, page, fresh, baseline };
+    };
+
+    load()
+      .then(({ all, more, page, fresh, baseline }) => {
         if (cancelled) return;
-        scrollActionRef.current = "bottom";
-        addMessages(data.results);
-        setHasMore(Boolean(data.next));
+        const found = reachesReadPosition(all, baseline, more);
+        const count = found ? countUnread(all, baseline, user.id) : 0;
+
+        pageRef.current = page;
+        if (fresh) setReads(fresh.read_state || {});
+        setUnread(count > 0 ? { baseline, count } : null);
+        scrollActionRef.current = count > 0 ? "unread" : "bottom";
+        addMessages(all);
+        setHasMore(more);
         setLoading(false);
       })
       .catch(() => {
@@ -175,10 +225,11 @@ export default function ChatWindow({
         setError("Could not load messages.");
         setLoading(false);
       });
+
     return () => {
       cancelled = true;
     };
-  }, [room.id, addMessages]);
+  }, [room.id, user.id, addMessages]);
 
   const loadOlder = useCallback(async () => {
     const el = listRef.current;
@@ -275,6 +326,12 @@ export default function ChatWindow({
 
   const latestId = messages.length ? messages[messages.length - 1].id : 0;
 
+  // The divider sits above the first message that was unread when the chat was opened
+  const dividerId = useMemo(
+    () => (unread ? firstUnreadId(messages, unread.baseline, user.id) : null),
+    [messages, unread, user.id]
+  );
+
   useEffect(() => {
     if (loading || !latestId) return;
 
@@ -328,7 +385,7 @@ export default function ChatWindow({
     const caret = el?.selectionStart ?? text.length;
     const start = mention.start;
     const insert = `@${member.username} `;
-    setText((text.slice(0, start) + insert + text.slice(caret)).slice(0, 2000));
+    updateText((text.slice(0, start) + insert + text.slice(caret)).slice(0, 2000));
     setMention(null);
     requestAnimationFrame(() => {
       el?.focus();
@@ -346,7 +403,7 @@ export default function ChatWindow({
     const trimmed = text.trim();
     if (!trimmed) return;
     if (send(trimmed, replyTo?.id)) {
-      setText("");
+      updateText("");
       setMention(null);
       setReplyTo(null);
       lastTypingSent.current = 0;
@@ -389,7 +446,7 @@ export default function ChatWindow({
 
   const handleChange = (e) => {
     const value = e.target.value;
-    setText(value);
+    updateText(value);
     updateMention(value, e.target.selectionStart);
 
     if (value.trim() && Date.now() - lastTypingSent.current > 2000) {
@@ -402,7 +459,7 @@ export default function ChatWindow({
     const el = inputRef.current;
     const start = el?.selectionStart ?? text.length;
     const end = el?.selectionEnd ?? text.length;
-    setText((text.slice(0, start) + emoji + text.slice(end)).slice(0, 2000));
+    updateText((text.slice(0, start) + emoji + text.slice(end)).slice(0, 2000));
     requestAnimationFrame(() => {
       el?.focus();
       const pos = start + emoji.length;
@@ -452,13 +509,15 @@ export default function ChatWindow({
     setProgress(0);
     setError("");
     try {
-      const msg = await uploadAttachment(room.id, pendingFile, text.trim(), setProgress, replyTo?.id);
+      const msg = await uploadAttachment(
+        room.id, pendingFile, text.trim(), setProgress, replyTo?.id
+      );
       scrollActionRef.current = "bottom";
       addMessages([msg]);   // the socket event brings it too; merging by id makes that harmless
       onNewMessage(room.id, msg);
       setPendingFile(null);
       setReplyTo(null);
-      setText("");
+      updateText("");
       lastTypingSent.current = 0;
     } catch (err) {
       setError(err.response?.data?.detail || "Could not upload the file.");
@@ -696,6 +755,15 @@ export default function ChatWindow({
                     </span>
                   </div>
                 )}
+                {m.id === dividerId && unread && (
+                  <div data-unread-divider role="separator" className="flex items-center gap-3 py-2">
+                    <span className="flex-1 h-px bg-blue-500/40" />
+                    <span className="text-xs font-semibold text-blue-300">
+                      {unread.count} new message{unread.count > 1 ? "s" : ""}
+                    </span>
+                    <span className="flex-1 h-px bg-blue-500/40" />
+                  </div>
+                )}
                 {m.is_system ? (
                   <div className="flex justify-center py-1">
                     <span className="text-xs text-gray-400 bg-gray-800/60 px-3 py-1 rounded-full">
@@ -706,18 +774,18 @@ export default function ChatWindow({
                   <MessageBubble
                     message={m}
                     isMine={m.sender.id === user.id}
+                    isGroup={room.is_group}
                     myId={user.id}
                     showSender={showSender}
-                    isGroup={room.is_group}
                     seenBy={m.sender.id === user.id && !m.is_deleted ? seenByFor(m.id) : null}
                     showSeenLabel={room.is_group && m.id === lastMineId}
                     onDelete={handleDelete}
                     onEdit={handleEdit}
-                    onReact={handleReact}
                     onReply={(msg) => {
                       setReplyTo(msg);
                       inputRef.current?.focus();
                     }}
+                    onReact={handleReact}
                     onForward={setForwarding}
                     onJumpTo={jumpToMessage}
                     onMediaLoad={handleMediaLoad}
