@@ -1,13 +1,17 @@
 from django.contrib.auth.models import User
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.files.storage import default_storage
 from django.shortcuts import get_object_or_404
 from rest_framework import generics, permissions
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
+from rest_framework.throttling import UserRateThrottle
 from rest_framework.views import APIView
 
 from chat.notify import notify_block_changed, notify_profile_updated
 
+from .accounts import delete_account
 from .avatars import validate_avatar
 from .models import Block, Profile
 from .serializers import RegisterSerializer, UserSerializer
@@ -166,4 +170,55 @@ class BlockDetailView(APIView):
         deleted, _ = Block.objects.filter(blocker=request.user, blocked_id=user_id).delete()
         if deleted:
             notify_block_changed([request.user.id, user_id])
+        return Response(status=204)
+
+
+class SensitiveActionThrottle(UserRateThrottle):
+    """Passwords are checked here, so guessing must be slow. Shared by both views below."""
+
+    scope = "sensitive_action"
+    rate = "5/min"
+
+
+class ChangePasswordView(APIView):
+    """POST {"current_password": "...", "new_password": "..."}"""
+
+    throttle_classes = [SensitiveActionThrottle]
+
+    def post(self, request):
+        current = request.data.get("current_password")
+        new = request.data.get("new_password")
+        if not isinstance(current, str) or not isinstance(new, str) or not current or not new:
+            return Response({"detail": "Current and new password are required."}, status=400)
+
+        if not request.user.check_password(current):
+            return Response({"detail": "Your current password is incorrect."}, status=400)
+        if current == new:
+            return Response(
+                {"detail": "Choose a password different from your current one."}, status=400
+            )
+
+        try:
+            validate_password(new, request.user)
+        except DjangoValidationError as exc:
+            return Response({"new_password": list(exc.messages)}, status=400)
+
+        request.user.set_password(new)
+        request.user.save(update_fields=["password"])
+        return Response({"detail": "Password changed."})
+
+
+class DeleteAccountView(APIView):
+    """DELETE {"password": "..."}: permanently deletes my account and its data."""
+
+    throttle_classes = [SensitiveActionThrottle]
+
+    def delete(self, request):
+        password = request.data.get("password")
+        if not isinstance(password, str) or not request.user.check_password(password):
+            return Response({"detail": "Your password is incorrect."}, status=400)
+        if request.user.is_staff or request.user.is_superuser:
+            return Response({"detail": "Admin accounts can't be deleted here."}, status=403)
+
+        delete_account(request.user)
         return Response(status=204)

@@ -1,6 +1,3 @@
-from .notify import serialize_message
-from .services import resolve_reply, save_mentions
-
 import json
 import time
 from collections import deque
@@ -12,11 +9,12 @@ from django.contrib.auth.models import User
 from django.core.cache import cache
 from django.utils import timezone
 
+from users.blocks import BLOCK_MESSAGES, blocked_either_way_ids, private_block_reason
 from users.models import Profile
 
 from .models import Message, Room
-
-from users.blocks import BLOCK_MESSAGES, blocked_either_way_ids, private_block_reason
+from .notify import serialize_message
+from .services import resolve_reply, save_mentions
 
 MAX_LENGTH = 2000
 TYPING_MIN_INTERVAL = 1.0
@@ -50,12 +48,6 @@ class ChatConsumer(AsyncWebsocketConsumer):
             "type": "message_edited",
             "message": event["message"],
         }))
-
-    async def member_removed(self, event):
-        # Close the live room socket of a removed member so they stop
-        # receiving messages for this room.
-        if event["user_id"] == self.user.id:
-            await self.close()
 
     async def disconnect(self, close_code):
         if hasattr(self, "group_name"):
@@ -138,6 +130,17 @@ class ChatConsumer(AsyncWebsocketConsumer):
             "room": event["room"],
             "message_id": event["message_id"],
         }))
+
+    async def message_reacted(self, event):
+        await self.send(text_data=json.dumps({
+            "type": "message_reacted",
+            "message_id": event["message_id"],
+            "reactions": event["reactions"],
+        }))
+
+    async def member_removed(self, event):
+        if event["user_id"] == self.user.id:
+            await self.close()
 
     async def read_receipt(self, event):
         await self.send(text_data=json.dumps({
@@ -249,18 +252,44 @@ class UserConsumer(AsyncWebsocketConsumer):
             "message_id": event["message_id"],
         }))
 
+    async def room_message_edited(self, event):
+        await self.send(text_data=json.dumps({
+            "type": "room_message_edited",
+            "message": event["message"],
+        }))
+
     async def room_updated(self, event):
         await self.send(text_data=json.dumps({"type": "room_updated", "room_id": event["room_id"]}))
 
     async def room_removed(self, event):
         await self.send(text_data=json.dumps({"type": "room_removed", "room_id": event["room_id"]}))
 
-    async def room_message_edited(self, event):
-        # Leftover fix: edit notifications were being sent with no handler.
+    async def room_muted(self, event):
         await self.send(text_data=json.dumps({
-            "type": "room_message_edited",
-            "message": event["message"],
+            "type": "room_muted",
+            "room_id": event["room_id"],
+            "is_muted": event["is_muted"],
         }))
+
+    async def room_pinned(self, event):
+        await self.send(text_data=json.dumps({
+            "type": "room_pinned",
+            "room_id": event["room_id"],
+            "pinned_at": event["pinned_at"],
+        }))
+
+    async def profile_updated(self, event):
+        await self.send(text_data=json.dumps({
+            "type": "profile_updated",
+            "user_id": event["user_id"],
+        }))
+
+    async def block_changed(self, event):
+        await self.send(text_data=json.dumps({"type": "block_changed"}))
+
+    async def account_deleted(self, event):
+        await self.send(text_data=json.dumps({"type": "account_deleted"}))
+        await self.close()
 
     async def send_snapshot(self):
         ids = await self.get_contact_ids()
@@ -273,29 +302,11 @@ class UserConsumer(AsyncWebsocketConsumer):
                 f"user_{contact_id}",
                 {"type": "presence.update", "user_id": self.user.id, "online": online},
             )
-            
-            
-    async def room_muted(self, event):
-        await self.send(text_data=json.dumps({
-            "type": "room_muted",
-            "room_id": event["room_id"],
-            "is_muted": event["is_muted"],
-        }))
-        
-    async def profile_updated(self, event):
-        await self.send(text_data=json.dumps({
-            "type": "profile_updated",
-            "user_id": event["user_id"],
-        }))
-
-    async def block_changed(self, event):
-        await self.send(text_data=json.dumps({"type": "block_changed"}))
 
     @database_sync_to_async
     def touch_last_seen(self):
-        Profile.objects.update_or_create(
-            user_id=self.user.id, defaults={"last_seen": timezone.now()}
-        )
+        # update() never creates a row, so closing the socket of a deleted account is harmless
+        Profile.objects.filter(user_id=self.user.id).update(last_seen=timezone.now())
 
     @database_sync_to_async
     def get_contact_ids(self):
