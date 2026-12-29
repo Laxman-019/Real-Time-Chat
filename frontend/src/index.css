@@ -1,1 +1,63 @@
 @import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+}
+
+html {
+  background-color: var(--color-gray-900);
+}
+
+/* Light theme ----------------------------------------------------------
+   The components use Tailwind's gray scale for surfaces and text, so flipping the
+   scale restyles everything at once:
+     gray-900 page, gray-800 cards and inputs, gray-700 bubbles and dividers,
+     gray-400 secondary text, "white" = main text color.
+   Colors that sit on text-sized shapes get darker shades so they stay readable. */
+[data-theme="light"] {
+  color-scheme: light;
+
+  --color-white: #111827;
+
+  --color-gray-50: #030712;
+  --color-gray-100: #111827;
+  --color-gray-200: #1f2937;
+  --color-gray-300: #374151;
+  --color-gray-400: #4b5563;
+  --color-gray-500: #6b7280;
+  --color-gray-600: #d1d5db;
+  --color-gray-700: #e2e5ea;
+  --color-gray-800: #ffffff;
+  --color-gray-900: #f3f4f6;
+  --color-gray-950: #ffffff;
+
+  --color-red-400: #dc2626;
+  --color-green-400: #15803d;
+  --color-yellow-200: #854d0e;
+  --color-yellow-300: #a16207;
+  --color-blue-300: #1d4ed8;
+  --color-blue-400: #2563eb;
+  --color-sky-200: #0369a1;
+}
+
+/* Saturated blue surfaces (my message bubbles, primary buttons, badges) keep white text */
+[data-theme="light"] .bg-blue-600,
+[data-theme="light"] .bg-blue-700,
+[data-theme="light"] .bg-blue-800 {
+  color: #fff;
+}
+
+/* ...and the tinted details inside my blue bubbles keep their dark-theme colors */
+[data-theme="light"] .bg-blue-600 .text-gray-300\/70 {
+  color: rgb(255 255 255 / 0.7);
+}
+[data-theme="light"] .bg-blue-600 .text-gray-200,
+[data-theme="light"] .bg-blue-600 .hover\:text-white:hover {
+  color: #fff;
+}
+[data-theme="light"] .bg-blue-600 .text-sky-200 {
+  color: #bae6fd;
+}
+[data-theme="light"] .bg-blue-600 .border-blue-300\/70 {
+  border-color: rgb(147 197 253 / 0.7);
+}

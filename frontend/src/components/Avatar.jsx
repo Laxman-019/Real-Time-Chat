@@ -24,7 +24,7 @@ export default function Avatar({ name = "?", src = "", size = "w-10 h-10", onlin
   return (
     <div className="relative shrink-0">
       <div
-        className={`relative overflow-hidden ${size} ${color} rounded-full flex items-center justify-center font-semibold text-white`}
+        className={`relative overflow-hidden ${size} ${color} rounded-full flex items-center justify-center font-semibold text-[#fff]`}
       >
         {label.charAt(0).toUpperCase()}
         {url && <Photo key={url} src={url} />}

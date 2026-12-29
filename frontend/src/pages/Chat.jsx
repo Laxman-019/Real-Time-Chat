@@ -135,6 +135,8 @@ export default function Chat() {
     (event) => {
       if (event.type === "room_created") {
         ensureRoom(event.room_id);
+      } else if (event.type === "account_deleted") {
+        logout();   // this account was deleted in another tab
       } else if (event.type === "block_changed") {
         loadRooms();   // is_blocked and last seen come from the server
         snapshotRef.current();   // presence is hidden or restored between the two people
@@ -227,7 +229,7 @@ export default function Chat() {
         if (!fromMe && !msg.is_system) announce(msg, room);
       }
     },
-    [ensureRoom, announce, loadRooms, refreshUser, user.id]
+    [ensureRoom, announce, loadRooms, refreshUser, logout, user.id]
   );
 
   const { onlineIds, lastSeen, requestSnapshot, status } = usePresence(handleUserEvent);
@@ -375,6 +377,7 @@ export default function Chat() {
           onToggleReceipts={toggleReceipts}
           onTogglePin={togglePin}
           onOpenProfile={() => navigate("/profile")}
+          onOpenSettings={() => navigate("/settings")}
         />
       </aside>
 

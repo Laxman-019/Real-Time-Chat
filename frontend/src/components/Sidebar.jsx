@@ -13,7 +13,7 @@ function matches(room, q) {
 export default function Sidebar({
   rooms, activeId, loading, user, onlineIds, permission, muted, receipts, notice, drafts = {},
   onSelect, onNewChat, onLogout, onEnableNotifications, onToggleMute, onToggleReceipts,
-  onTogglePin, onOpenProfile,
+  onTogglePin, onOpenProfile, onOpenSettings,
 }) {
   const [query, setQuery] = useState("");
   const q = query.trim().toLowerCase();
@@ -22,7 +22,7 @@ export default function Sidebar({
 
   return (
     <div className="flex flex-col h-full">
-      <div className="p-4 flex items-center justify-between border-b border-gray-700">
+      <div className="p-4 flex items-center justify-between gap-2 border-b border-gray-700">
         <button
           onClick={onOpenProfile}
           title="Edit your profile"
@@ -31,9 +31,19 @@ export default function Sidebar({
           <Avatar name={myName} src={user.avatar_url} />
           <span className="font-semibold truncate">{myName}</span>
         </button>
-        <button onClick={onLogout} className="text-sm text-gray-400 hover:text-red-400">
-          Logout
-        </button>
+        <div className="flex items-center gap-3 shrink-0">
+          <button
+            onClick={onOpenSettings}
+            aria-label="Settings"
+            title="Settings"
+            className="text-gray-400 hover:text-white"
+          >
+            ⚙
+          </button>
+          <button onClick={onLogout} className="text-sm text-gray-400 hover:text-red-400">
+            Logout
+          </button>
+        </div>
       </div>
 
       <div className="p-3 space-y-2">
@@ -88,7 +98,7 @@ export default function Sidebar({
           {receipts ? "✓✓ Read receipts on" : "✓ Read receipts off"}
         </button>
 
-        {notice && <p className="text-xs text-yellow-400">{notice}</p>}
+        {notice && <p className="text-xs text-yellow-300">{notice}</p>}
       </div>
 
       <div className="flex-1 overflow-y-auto">
