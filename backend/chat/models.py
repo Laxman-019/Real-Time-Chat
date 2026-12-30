@@ -55,6 +55,7 @@ class Message(models.Model):
         settings.AUTH_USER_MODEL, blank=True, related_name="mentioned_in"
     )
     is_forwarded = models.BooleanField(default=False)
+    pinned_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["timestamp"]

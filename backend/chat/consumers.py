@@ -144,6 +144,9 @@ class ChatConsumer(AsyncWebsocketConsumer):
             "reactions": event["reactions"],
         }))
 
+    async def pins_changed(self, event):
+        await self.send(text_data=json.dumps({"type": "pins_changed", "pins": event["pins"]}))
+
     async def member_removed(self, event):
         if event["user_id"] == self.user.id:
             await self.close()

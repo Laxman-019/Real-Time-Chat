@@ -2,8 +2,8 @@ import {
   Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
 } from "react";
 import {
-  deleteMessage, editMessage, fetchMessages, fetchRoom, markRead, muteRoom, reactToMessage,
-  uploadAttachment,
+  deleteMessage, editMessage, fetchMessages, fetchPins, fetchRoom, markRead, muteRoom,
+  pinMessage, reactToMessage, uploadAttachment,
 } from "../api/chat";
 import { blockUser, unblockUser } from "../api/blocks";
 import {
@@ -12,6 +12,7 @@ import {
 import useChatSocket from "../hooks/useChatSocket";
 import useVoiceRecorder, { extensionFor, voiceSupported } from "../hooks/useVoiceRecorder";
 import { dayKey, dayLabel, lastSeenLabel } from "../utils/dates";
+import { applyPins } from "../utils/pins";
 import { isRoomOnline, roomAvatarUrl } from "../utils/rooms";
 import { countUnread, firstUnreadId, reachesReadPosition } from "../utils/unread";
 import EmojiPicker from "./EmojiPicker";
@@ -20,6 +21,7 @@ import MessageBubble from "./MessageBubble";
 import GroupInfoModal from "./GroupInfoModal";
 import ChatSearch from "./ChatSearch";
 import ForwardModal from "./ForwardModal";
+import PinnedBanner from "./PinnedBanner";
 
 const NEAR_BOTTOM_PX = 120;
 const TOP_TRIGGER_PX = 80;
@@ -41,6 +43,7 @@ export default function ChatWindow({
   const [atBottom, setAtBottom] = useState(true);
   const [reads, setReads] = useState(() => room.read_state || {});
   const [unread, setUnread] = useState(null);   // { baseline, count } for the "new messages" divider
+  const [pins, setPins] = useState([]);          // the chat's pinned messages, newest pin first
   const lastMarkedRef = useRef(0);
   const typingTimers = useRef({});
   const lastTypingSent = useRef(0);
@@ -106,8 +109,11 @@ export default function ChatWindow({
 
   const markDeleted = useCallback((messageId) => {
     setMessages((prev) =>
-      prev.map((m) => (m.id === messageId ? { ...m, text: "", is_deleted: true } : m))
+      prev.map((m) =>
+        m.id === messageId ? { ...m, text: "", is_deleted: true, pinned_at: null } : m
+      )
     );
+    setPins((prev) => prev.filter((p) => p.id !== messageId));   // a deleted message can't stay pinned
   }, []);
 
   const loadReads = useCallback(() => {
@@ -135,10 +141,14 @@ export default function ChatWindow({
         markDeleted(event.message_id);
       } else if (event.type === "message_edited") {
         addMessages([event.message]); // merges by id, so it replaces the old version
+        setPins((prev) => prev.map((p) => (p.id === event.message.id ? event.message : p)));
       } else if (event.type === "message_reacted") {
         setMessages((prev) =>
           prev.map((m) => (m.id === event.message_id ? { ...m, reactions: event.reactions } : m))
         );
+      } else if (event.type === "pins_changed") {
+        setPins(event.pins);
+        setMessages((prev) => applyPins(prev, event.pins));
       } else if (event.type === "read_receipt") {
         setReads((prev) => {
           const current = prev[event.user_id] || 0;
@@ -177,16 +187,17 @@ export default function ChatWindow({
     scrollActionRef.current = null;
   }, [messages]);
 
-  // Opening a chat: load the latest messages and my read position together, then reach back
-  // far enough to find the first unread message
+  // Opening a chat: load the latest messages, my read position and the pins together, then reach
+  // back far enough to find the first unread message
   useEffect(() => {
     let cancelled = false;
     pageRef.current = 1;
 
     const load = async () => {
-      const [first, fresh] = await Promise.all([
+      const [first, fresh, pinData] = await Promise.all([
         fetchMessages(room.id, 1),
         fetchRoom(room.id).catch(() => null),
+        fetchPins(room.id).catch(() => null),
       ]);
       const baseline = fresh ? fresh.my_last_read_id : null;
 
@@ -203,17 +214,18 @@ export default function ChatWindow({
         all = all.concat(older.results);
         more = Boolean(older.next);
       }
-      return { all, more, page, fresh, baseline };
+      return { all, more, page, fresh, baseline, pinData };
     };
 
     load()
-      .then(({ all, more, page, fresh, baseline }) => {
+      .then(({ all, more, page, fresh, baseline, pinData }) => {
         if (cancelled) return;
         const found = reachesReadPosition(all, baseline, more);
         const count = found ? countUnread(all, baseline, user.id) : 0;
 
         pageRef.current = page;
         if (fresh) setReads(fresh.read_state || {});
+        if (pinData) setPins(pinData.pins);
         setUnread(count > 0 ? { baseline, count } : null);
         scrollActionRef.current = count > 0 ? "unread" : "bottom";
         addMessages(all);
@@ -301,6 +313,12 @@ export default function ChatWindow({
     if (status === "open" && hadDisconnectRef.current) {
       hadDisconnectRef.current = false;
       loadReads();
+      fetchPins(room.id)
+        .then((data) => {
+          setPins(data.pins);
+          setMessages((prev) => applyPins(prev, data.pins));
+        })
+        .catch(() => {});
       fetchMessages(room.id, 1)
         .then((data) => {
           if (nearBottomRef.current) scrollActionRef.current = "bottom";
@@ -591,6 +609,7 @@ export default function ChatWindow({
     try {
       const updated = await editMessage(message.id, newText);
       addMessages([updated]);
+      setPins((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
       setError("");
       return true;
     } catch (err) {
@@ -606,6 +625,19 @@ export default function ChatWindow({
       setError("");
     } catch {
       setError("Could not react to the message.");
+    }
+  };
+
+  // Pins or unpins a message for everyone in the chat
+  const handlePin = async (message) => {
+    const pinning = !message.pinned_at;
+    try {
+      const data = await pinMessage(message.id, pinning);
+      setPins(data.pins);
+      setMessages((prev) => applyPins(prev, data.pins));   // the socket event says the same
+      setError("");
+    } catch (err) {
+      setError(err.response?.data?.detail || "Could not change the pin.");
     }
   };
 
@@ -727,6 +759,8 @@ export default function ChatWindow({
         </div>
       )}
 
+      <PinnedBanner pins={pins} onJump={jumpToMessage} onUnpin={handlePin} />
+
       <div className="relative flex-1 min-h-0">
         <div
           ref={listRef}
@@ -787,6 +821,7 @@ export default function ChatWindow({
                     }}
                     onReact={handleReact}
                     onForward={setForwarding}
+                    onPin={handlePin}
                     onJumpTo={jumpToMessage}
                     onMediaLoad={handleMediaLoad}
                   />

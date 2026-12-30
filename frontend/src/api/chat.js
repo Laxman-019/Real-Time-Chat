@@ -76,3 +76,9 @@ export const pinRoom = (roomId, pinned) =>
 
 export const archiveRoom = (roomId, archived) =>
   api.post(`/chat/rooms/${roomId}/archive/`, { archived }).then((r) => r.data);
+
+export const fetchPins = (roomId) =>
+  api.get(`/chat/rooms/${roomId}/pins/`).then((r) => r.data);
+
+export const pinMessage = (messageId, pinned) =>
+  api.post(`/chat/messages/${messageId}/pin/`, { pinned }).then((r) => r.data);

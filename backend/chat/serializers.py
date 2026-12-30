@@ -22,7 +22,7 @@ class MessageSerializer(serializers.ModelSerializer):
             "id", "room", "sender", "text", "timestamp", "edited_at", "is_deleted",
             "attachment_url", "attachment_name", "attachment_type", "attachment_size",
             "attachment_duration", "reply_to", "reactions", "is_system", "mentions",
-            "is_forwarded",
+            "is_forwarded", "pinned_at",
         )
         read_only_fields = fields
 
@@ -66,6 +66,7 @@ class MessageSerializer(serializers.ModelSerializer):
             data["attachment_type"] = ""
             data["attachment_size"] = None
             data["attachment_duration"] = None
+            data["pinned_at"] = None
         return data
 
 
