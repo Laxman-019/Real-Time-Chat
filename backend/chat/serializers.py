@@ -78,6 +78,7 @@ class RoomSerializer(serializers.ModelSerializer):
     is_muted = serializers.SerializerMethodField()
     is_blocked = serializers.SerializerMethodField()
     pinned_at = serializers.SerializerMethodField()
+    archived_at = serializers.SerializerMethodField()
     read_state = serializers.SerializerMethodField()
     my_last_read_id = serializers.SerializerMethodField()
 
@@ -86,7 +87,7 @@ class RoomSerializer(serializers.ModelSerializer):
         fields = (
             "id", "name", "is_group", "members",
             "display_name", "last_message", "unread_count",
-            "has_mention", "is_muted", "is_blocked", "pinned_at",
+            "has_mention", "is_muted", "is_blocked", "pinned_at", "archived_at",
             "read_state", "my_last_read_id", "created_by", "created_at",
         )
 
@@ -152,6 +153,15 @@ class RoomSerializer(serializers.ModelSerializer):
                 else None
             )
         return value.isoformat() if value else None
+
+    def get_archived_at(self, obj):
+        request = self.context.get("request")
+        if request is None:
+            return None
+        for read in obj.reads.all():   # prefetched by my_rooms, so this costs no extra query
+            if read.user_id == request.user.id:
+                return read.archived_at.isoformat() if read.archived_at else None
+        return None
 
     def get_read_state(self, obj):
         state = {}

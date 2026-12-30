@@ -1,9 +1,8 @@
-from django.conf import settings
-from django.db import models
-
 import os
 import uuid
 
+from django.conf import settings
+from django.db import models
 from django.utils import timezone
 
 
@@ -11,8 +10,9 @@ def attachment_path(instance, filename):
     ext = os.path.splitext(filename)[1].lower()
     return f"chat/{timezone.now():%Y/%m}/{uuid.uuid4().hex}{ext}"
 
+
 class Room(models.Model):
-    name = models.CharField(max_length=100, blank=True) 
+    name = models.CharField(max_length=100, blank=True)
     is_group = models.BooleanField(default=False)
     members = models.ManyToManyField(
         settings.AUTH_USER_MODEL, related_name="chat_rooms"
@@ -51,10 +51,10 @@ class Message(models.Model):
         "self", null=True, blank=True, on_delete=models.SET_NULL, related_name="replies"
     )
     is_system = models.BooleanField(default=False)
-    is_forwarded = models.BooleanField(default=False)
     mentions = models.ManyToManyField(
         settings.AUTH_USER_MODEL, blank=True, related_name="mentioned_in"
     )
+    is_forwarded = models.BooleanField(default=False)
 
     class Meta:
         ordering = ["timestamp"]
@@ -62,24 +62,7 @@ class Message(models.Model):
 
     def __str__(self):
         return f"{self.sender.username}: {self.text[:30]}"
-    
 
-class RoomRead(models.Model):
-    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="room_reads")
-    room = models.ForeignKey(Room, on_delete=models.CASCADE, related_name="reads")
-    last_read_id = models.BigIntegerField(default=0)
-    updated_at = models.DateTimeField(auto_now=True)
-    muted = models.BooleanField(default=False)
-    pinned_at = models.DateTimeField(null=True, blank=True)
-
-    class Meta:
-        constraints = [
-            models.UniqueConstraint(fields=["user", "room"], name="unique_room_read")
-        ]
-
-    def __str__(self):
-        return f"{self.user} read up to #{self.last_read_id} in room {self.room_id}"
-    
 
 class Reaction(models.Model):
     message = models.ForeignKey(Message, on_delete=models.CASCADE, related_name="reactions")
@@ -99,3 +82,21 @@ class Reaction(models.Model):
 
     def __str__(self):
         return f"{self.user} reacted {self.emoji} to #{self.message_id}"
+
+
+class RoomRead(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="room_reads")
+    room = models.ForeignKey(Room, on_delete=models.CASCADE, related_name="reads")
+    last_read_id = models.BigIntegerField(default=0)
+    updated_at = models.DateTimeField(auto_now=True)
+    muted = models.BooleanField(default=False)
+    pinned_at = models.DateTimeField(null=True, blank=True)
+    archived_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["user", "room"], name="unique_room_read")
+        ]
+
+    def __str__(self):
+        return f"{self.user} read up to #{self.last_read_id} in room {self.room_id}"

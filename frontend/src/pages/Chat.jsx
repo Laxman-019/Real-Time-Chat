@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { fetchRoom, fetchRooms, fetchSettings, pinRoom, updateSettings } from "../api/chat";
+import {
+  archiveRoom, fetchRoom, fetchRooms, fetchSettings, pinRoom, updateSettings,
+} from "../api/chat";
 import ChatWindow from "../components/ChatWindow";
 import NewChatModal from "../components/NewChatModal";
 import Sidebar from "../components/Sidebar";
@@ -150,6 +152,10 @@ export default function Chat() {
       } else if (event.type === "room_pinned") {
         setRooms((prev) =>
           prev.map((r) => (r.id === event.room_id ? { ...r, pinned_at: event.pinned_at } : r))
+        );
+      } else if (event.type === "room_archived") {
+        setRooms((prev) =>
+          prev.map((r) => (r.id === event.room_id ? { ...r, archived_at: event.archived_at } : r))
         );
       } else if (event.type === "room_updated") {
         fetchRoom(event.room_id)
@@ -342,9 +348,30 @@ export default function Chat() {
     [flash]
   );
 
-  // Muted chats don't count towards the tab title
+  const toggleArchive = useCallback(
+    async (room) => {
+      const archiving = !room.archived_at;
+      const patch = (changes) =>
+        setRooms((prev) => prev.map((r) => (r.id === room.id ? { ...r, ...changes } : r)));
+
+      // optimistic; an archived chat is also unpinned, and closes if it was open
+      patch(archiving ? { archived_at: new Date().toISOString(), pinned_at: null } : { archived_at: null });
+      if (archiving && activeIdRef.current === room.id) setActiveId(null);
+
+      try {
+        const data = await archiveRoom(room.id, archiving);
+        patch({ archived_at: data.archived_at });
+      } catch (err) {
+        patch({ archived_at: room.archived_at, pinned_at: room.pinned_at });   // roll back
+        flash(err.response?.data?.detail || "Could not change the archive.");
+      }
+    },
+    [flash]
+  );
+
+  // Muted and archived chats don't count towards the tab title
   const totalUnread = rooms.reduce(
-    (n, r) => (r.is_muted ? n : n + (r.unread_count || 0)),
+    (n, r) => (r.is_muted || r.archived_at ? n : n + (r.unread_count || 0)),
     0
   );
   useEffect(() => {
@@ -376,6 +403,7 @@ export default function Chat() {
           onToggleMute={toggleMute}
           onToggleReceipts={toggleReceipts}
           onTogglePin={togglePin}
+          onToggleArchive={toggleArchive}
           onOpenProfile={() => navigate("/profile")}
           onOpenSettings={() => navigate("/settings")}
         />

@@ -7,6 +7,7 @@ from django.contrib.auth.models import User
 from rest_framework.renderers import JSONRenderer
 
 from .serializers import MessageSerializer
+from .services import unarchive_for_new_message
 
 logger = logging.getLogger(__name__)
 
@@ -61,10 +62,21 @@ def notify_read_receipt(user, room_id, last_read_id):
 
 
 def notify_message_created(message):
+    """Sends a new message to the room and to every member's sidebar.
+
+    Every message created over REST (uploads, forwards, system messages) passes through here,
+    so this is also where an archived chat reappears for the people it should reappear for.
+    """
+    unarchived = unarchive_for_new_message(message)
     data = serialize_message(message)
     _send_group(f"chat_{message.room_id}", {"type": "chat.message", "message": data})
     for user_id in message.room.members.values_list("id", flat=True):
         _send_group(f"user_{user_id}", {"type": "room.update", "message": data})
+    for user_id in unarchived:
+        _send_group(
+            f"user_{user_id}",
+            {"type": "room.archived", "room_id": message.room_id, "archived_at": None},
+        )
 
 
 def notify_message_reacted(message):
@@ -97,6 +109,13 @@ def notify_room_pinned(user, room_id, pinned_at):
     _send_group(
         f"user_{user.id}",
         {"type": "room.pinned", "room_id": room_id, "pinned_at": pinned_at},
+    )
+
+
+def notify_room_archived(user, room_id, archived_at):
+    _send_group(
+        f"user_{user.id}",
+        {"type": "room.archived", "room_id": room_id, "archived_at": archived_at},
     )
 
 
