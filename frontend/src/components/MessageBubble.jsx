@@ -6,8 +6,8 @@ import MessageText from "./MessageText";
 import VoicePlayer from "./VoicePlayer";
 
 export default function MessageBubble({
-  message, isMine, isGroup, myId, showSender, onDelete, onEdit, onReply, onReact, onForward, onJumpTo,
-  seenBy, showSeenLabel, onMediaLoad,
+  message, isMine, isGroup, myId, showSender, onDelete, onEdit, onReply, onReact, onForward,
+  onPin, onJumpTo, seenBy, showSeenLabel, onMediaLoad,
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
@@ -18,7 +18,6 @@ export default function MessageBubble({
     hour: "2-digit",
     minute: "2-digit",
   });
-  const senderName = message.sender.display_name || message.sender.username;
   const deleted = message.is_deleted;
   const canAct = isMine && !deleted;
   const hasAttachment = !deleted && Boolean(message.attachment_url);
@@ -27,6 +26,8 @@ export default function MessageBubble({
   const fileUrl = hasAttachment ? mediaUrl(message.attachment_url) : "";
   const reply = message.reply_to;
   const reactions = message.reactions || [];
+  const senderName = message.sender.display_name || message.sender.username;
+  const pinned = Boolean(message.pinned_at) && !deleted;
 
   const startEdit = () => {
     setDraft(message.text);
@@ -82,6 +83,16 @@ export default function MessageBubble({
           className={actionBtn}
         >
           ↪
+        </button>
+      )}
+      {onPin && (
+        <button
+          onClick={() => onPin(message)}
+          aria-label={pinned ? "Unpin message" : "Pin message"}
+          title={pinned ? "Unpin message" : "Pin message"}
+          className={actionBtn}
+        >
+          📌
         </button>
       )}
       {canAct && onEdit && !hasAttachment && (
@@ -244,6 +255,7 @@ export default function MessageBubble({
           )}
 
           <p className="text-[10px] text-gray-300/70 text-right mt-1">
+            {pinned && <span title="Pinned message">📌 </span>}
             {message.edited_at && !deleted && "edited · "}
             {time}
             {isMine && !deleted && seenBy && (

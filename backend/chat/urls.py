@@ -16,6 +16,7 @@ from .views_groups import (
 )
 from .views_mute import RoomMuteView
 from .views_pin import RoomPinView
+from .views_pins import MessagePinView, RoomPinsView
 from .views_react import ReactView
 from .views_search import MessageSearchView
 
@@ -27,6 +28,7 @@ urlpatterns = [
     path("rooms/<int:room_id>/read/", MarkReadView.as_view()),
     path("rooms/<int:room_id>/upload/", MessageUploadView.as_view()),
     path("rooms/<int:room_id>/search/", MessageSearchView.as_view()),
+    path("rooms/<int:room_id>/pins/", RoomPinsView.as_view()),
     path("rooms/<int:room_id>/mute/", RoomMuteView.as_view()),
     path("rooms/<int:room_id>/pin/", RoomPinView.as_view()),
     path("rooms/<int:room_id>/archive/", RoomArchiveView.as_view()),
@@ -37,4 +39,5 @@ urlpatterns = [
     path("messages/<int:pk>/", MessageDeleteView.as_view()),
     path("messages/<int:pk>/react/", ReactView.as_view()),
     path("messages/<int:pk>/forward/", ForwardMessageView.as_view()),
+    path("messages/<int:pk>/pin/", MessagePinView.as_view()),
 ]

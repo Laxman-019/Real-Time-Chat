@@ -87,6 +87,12 @@ def notify_message_reacted(message):
     )
 
 
+def notify_pins_changed(room_id, pins):
+    """Sends the room's current pinned messages (already serialized) to everyone in the chat."""
+    data = json.loads(JSONRenderer().render(pins))
+    _send_group(f"chat_{room_id}", {"type": "pins.changed", "pins": data})
+
+
 def notify_room_updated(room):
     """Tell every current member's client to re-fetch this room (rename, members changed)."""
     for user_id in room.members.values_list("id", flat=True):
