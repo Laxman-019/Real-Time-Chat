@@ -79,3 +79,32 @@ def extract_mentions(room_id, text):
 
 def save_mentions(message):
     message.mentions.set(extract_mentions(message.room_id, message.text))
+
+
+def unarchive_for_new_message(message):
+    """Brings an archived chat back for the people it should reappear for; returns their user ids.
+
+    - the sender: they are clearly using the chat again
+    - everyone else, unless they muted it (being mentioned overrides the mute)
+    System messages (renames, joins, ...) never unarchive anything.
+    """
+    if message.is_system:
+        return []
+
+    archived = list(
+        RoomRead.objects.filter(room_id=message.room_id, archived_at__isnull=False).values(
+            "id", "user_id", "muted"
+        )
+    )
+    if not archived:
+        return []
+
+    mentioned = {u.id for u in extract_mentions(message.room_id, message.text)}
+    rows = [
+        row
+        for row in archived
+        if row["user_id"] == message.sender_id or not row["muted"] or row["user_id"] in mentioned
+    ]
+    if rows:
+        RoomRead.objects.filter(id__in=[row["id"] for row in rows]).update(archived_at=None)
+    return [row["user_id"] for row in rows]

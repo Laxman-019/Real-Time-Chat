@@ -20,6 +20,9 @@ class RoomPinView(APIView):
 
         read, _ = RoomRead.objects.get_or_create(user=request.user, room=room)
 
+        if pinned and read.archived_at is not None:
+            return Response({"detail": "Unarchive this chat before pinning it."}, status=400)
+
         if pinned and read.pinned_at is None:
             count = RoomRead.objects.filter(
                 user=request.user, pinned_at__isnull=False, room__members=request.user

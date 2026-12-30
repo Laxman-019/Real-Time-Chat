@@ -10,12 +10,10 @@ export const startPrivateChat = (userId) =>
 export const createGroup = (name, memberIds) =>
   api.post("/chat/rooms/", { name, member_ids: memberIds }).then((r) => r.data);
 
-
 export const fetchMessages = (roomId, page = 1) =>
   api
     .get(`/chat/rooms/${roomId}/messages/`, { params: { page } })
     .then((r) => r.data);
-
 
 export const fetchRoom = (roomId) =>
   api.get(`/chat/rooms/${roomId}/`).then((r) => r.data);
@@ -53,7 +51,6 @@ export const updateSettings = (patch) =>
 export const reactToMessage = (messageId, emoji) =>
   api.post(`/chat/messages/${messageId}/react/`, { emoji }).then((r) => r.data);
 
-
 export const renameGroup = (roomId, name) =>
   api.patch(`/chat/rooms/${roomId}/rename/`, { name }).then((r) => r.data);
 
@@ -68,7 +65,6 @@ export const leaveGroup = (roomId) => api.post(`/chat/rooms/${roomId}/leave/`);
 export const searchMessages = (roomId, q) =>
   api.get(`/chat/rooms/${roomId}/search/`, { params: { q } }).then((r) => r.data);
 
-
 export const muteRoom = (roomId, muted) =>
   api.post(`/chat/rooms/${roomId}/mute/`, { muted }).then((r) => r.data);
 
@@ -77,3 +73,6 @@ export const forwardMessage = (messageId, roomIds) =>
 
 export const pinRoom = (roomId, pinned) =>
   api.post(`/chat/rooms/${roomId}/pin/`, { pinned }).then((r) => r.data);
+
+export const archiveRoom = (roomId, archived) =>
+  api.post(`/chat/rooms/${roomId}/archive/`, { archived }).then((r) => r.data);

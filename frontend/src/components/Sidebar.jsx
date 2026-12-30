@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { partitionRooms } from "../utils/archive";
 import { attachmentLabel } from "../utils/media";
 import { isRoomOnline, roomAvatarUrl } from "../utils/rooms";
 import Avatar from "./Avatar";
@@ -13,11 +14,25 @@ function matches(room, q) {
 export default function Sidebar({
   rooms, activeId, loading, user, onlineIds, permission, muted, receipts, notice, drafts = {},
   onSelect, onNewChat, onLogout, onEnableNotifications, onToggleMute, onToggleReceipts,
-  onTogglePin, onOpenProfile, onOpenSettings,
+  onTogglePin, onToggleArchive = () => {}, onOpenProfile, onOpenSettings,
 }) {
   const [query, setQuery] = useState("");
+  const [viewArchived, setViewArchived] = useState(false);
+
   const q = query.trim().toLowerCase();
-  const visible = q ? rooms.filter((r) => matches(r, q)) : rooms;
+  const searching = q.length > 0;
+  const { active, archived, archivedUnread } = partitionRooms(rooms);
+
+  // Leave the archive view once nothing is archived any more, so a chat archived later
+  // doesn't throw you straight into it
+  if (viewArchived && archived.length === 0) setViewArchived(false);
+
+  const showArchivedView = viewArchived && !searching;
+  const visible = searching
+    ? rooms.filter((r) => matches(r, q))   // searching covers archived chats too
+    : showArchivedView
+    ? archived
+    : active;
   const myName = user.display_name || user.username;
 
   return (
@@ -102,13 +117,44 @@ export default function Sidebar({
       </div>
 
       <div className="flex-1 overflow-y-auto">
+        {!loading && !searching && !showArchivedView && archived.length > 0 && (
+          <button
+            onClick={() => setViewArchived(true)}
+            className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-gray-800 border-b border-gray-800"
+          >
+            <span className="w-10 h-10 shrink-0 rounded-full bg-gray-700 flex items-center justify-center">
+              📦
+            </span>
+            <span className="flex-1 font-medium">Archived chats</span>
+            <span className="text-sm text-gray-400">{archived.length}</span>
+            {archivedUnread > 0 && (
+              <span className="shrink-0 min-w-5 h-5 px-1.5 rounded-full bg-gray-600 text-xs font-semibold flex items-center justify-center">
+                {archivedUnread > 99 ? "99+" : archivedUnread}
+              </span>
+            )}
+          </button>
+        )}
+
+        {showArchivedView && (
+          <button
+            onClick={() => setViewArchived(false)}
+            className="w-full px-4 py-3 text-left text-sm text-blue-400 hover:bg-gray-800 border-b border-gray-800"
+          >
+            ← Back to chats
+          </button>
+        )}
+
         {loading && <p className="p-4 text-gray-400 text-sm">Loading chats...</p>}
 
         {!loading && rooms.length === 0 && (
           <p className="p-4 text-gray-400 text-sm">No chats yet. Start one with "New chat".</p>
         )}
 
-        {!loading && rooms.length > 0 && visible.length === 0 && (
+        {!loading && !searching && !showArchivedView && active.length === 0 && archived.length > 0 && (
+          <p className="p-4 text-gray-400 text-sm">All your chats are archived.</p>
+        )}
+
+        {!loading && searching && visible.length === 0 && (
           <p className="p-4 text-gray-400 text-sm">No chats match "{query.trim()}".</p>
         )}
 
@@ -116,6 +162,7 @@ export default function Sidebar({
           const last = room.last_message;
           const unread = room.unread_count || 0;
           const pinned = Boolean(room.pinned_at);
+          const archivedRoom = Boolean(room.archived_at);
           const draft = (drafts[room.id] || "").trim();
           const lastBody = last
             ? last.text || attachmentLabel(last.attachment_type, last.attachment_name)
@@ -148,6 +195,9 @@ export default function Sidebar({
                   <p className={`truncate ${unread > 0 ? "font-bold" : "font-medium"}`}>
                     {room.display_name}
                     {room.is_muted && <span className="ml-1 text-xs text-gray-500">🔕</span>}
+                    {searching && archivedRoom && (
+                      <span className="ml-2 text-[10px] uppercase text-gray-500">Archived</span>
+                    )}
                   </p>
                   <p className={`text-sm truncate ${unread > 0 ? "text-gray-200" : "text-gray-400"}`}>
                     {draft ? (
@@ -184,13 +234,23 @@ export default function Sidebar({
                 )}
               </button>
 
+              {!archivedRoom && (
+                <button
+                  onClick={() => onTogglePin(room)}
+                  aria-label={pinned ? "Unpin chat" : "Pin chat"}
+                  title={pinned ? "Unpin chat" : "Pin chat"}
+                  className="absolute top-1 right-2 px-1.5 rounded bg-gray-700 text-[10px] text-gray-300 hover:text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-60"
+                >
+                  {pinned ? "Unpin" : "Pin"}
+                </button>
+              )}
               <button
-                onClick={() => onTogglePin(room)}
-                aria-label={pinned ? "Unpin chat" : "Pin chat"}
-                title={pinned ? "Unpin chat" : "Pin chat"}
-                className="absolute top-1 right-2 px-1.5 rounded bg-gray-700 text-[10px] text-gray-300 hover:text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-60"
+                onClick={() => onToggleArchive(room)}
+                aria-label={archivedRoom ? "Unarchive chat" : "Archive chat"}
+                title={archivedRoom ? "Unarchive chat" : "Archive chat"}
+                className="absolute bottom-1 right-2 px-1.5 rounded bg-gray-700 text-[10px] text-gray-300 hover:text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-60"
               >
-                {pinned ? "Unpin" : "Pin"}
+                {archivedRoom ? "Unarchive" : "Archive"}
               </button>
             </div>
           );

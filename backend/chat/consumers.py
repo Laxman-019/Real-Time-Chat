@@ -14,7 +14,7 @@ from users.models import Profile
 
 from .models import Message, Room
 from .notify import serialize_message
-from .services import resolve_reply, save_mentions
+from .services import resolve_reply, save_mentions, unarchive_for_new_message
 
 MAX_LENGTH = 2000
 TYPING_MIN_INTERVAL = 1.0
@@ -82,7 +82,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
         if reason:
             return await self.send_error(BLOCK_MESSAGES[reason])
 
-        message, member_ids = await self.save_message(text, reply_to)
+        message, member_ids, unarchived = await self.save_message(text, reply_to)
 
         await self.channel_layer.group_send(
             self.group_name, {"type": "chat.message", "message": message}
@@ -91,6 +91,12 @@ class ChatConsumer(AsyncWebsocketConsumer):
         for member_id in member_ids:
             await self.channel_layer.group_send(
                 f"user_{member_id}", {"type": "room.update", "message": message}
+            )
+
+        for user_id in unarchived:
+            await self.channel_layer.group_send(
+                f"user_{user_id}",
+                {"type": "room.archived", "room_id": self.room_id, "archived_at": None},
             )
 
     def rate_limited(self):
@@ -171,10 +177,11 @@ class ChatConsumer(AsyncWebsocketConsumer):
             reply_to=resolve_reply(self.room_id, reply_to),
         )
         save_mentions(msg)
+        unarchived = unarchive_for_new_message(msg)
         member_ids = list(
             User.objects.filter(chat_rooms__id=self.room_id).values_list("id", flat=True)
         )
-        return serialize_message(msg), member_ids
+        return serialize_message(msg), member_ids, unarchived
 
 
 class UserConsumer(AsyncWebsocketConsumer):
@@ -276,6 +283,13 @@ class UserConsumer(AsyncWebsocketConsumer):
             "type": "room_pinned",
             "room_id": event["room_id"],
             "pinned_at": event["pinned_at"],
+        }))
+
+    async def room_archived(self, event):
+        await self.send(text_data=json.dumps({
+            "type": "room_archived",
+            "room_id": event["room_id"],
+            "archived_at": event["archived_at"],
         }))
 
     async def profile_updated(self, event):
