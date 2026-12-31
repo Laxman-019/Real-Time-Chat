@@ -93,6 +93,14 @@ def notify_pins_changed(room_id, pins):
     _send_group(f"chat_{room_id}", {"type": "pins.changed", "pins": data})
 
 
+def notify_star_changed(user, message_id, starred):
+    """Stars are private: only this person's own tabs hear about it."""
+    _send_group(
+        f"user_{user.id}",
+        {"type": "star.changed", "message_id": message_id, "starred": starred},
+    )
+
+
 def notify_room_updated(room):
     """Tell every current member's client to re-fetch this room (rename, members changed)."""
     for user_id in room.members.values_list("id", flat=True):

@@ -82,3 +82,8 @@ export const fetchPins = (roomId) =>
 
 export const pinMessage = (messageId, pinned) =>
   api.post(`/chat/messages/${messageId}/pin/`, { pinned }).then((r) => r.data);
+
+export const fetchStars = () => api.get("/chat/stars/").then((r) => r.data);
+
+export const starMessage = (messageId, starred) =>
+  api.post(`/chat/messages/${messageId}/star/`, { starred }).then((r) => r.data);

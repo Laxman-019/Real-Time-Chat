@@ -19,6 +19,7 @@ from .views_pin import RoomPinView
 from .views_pins import MessagePinView, RoomPinsView
 from .views_react import ReactView
 from .views_search import MessageSearchView
+from .views_stars import MessageStarView, StarListView
 
 urlpatterns = [
     path("rooms/", RoomListCreateView.as_view()),
@@ -36,8 +37,10 @@ urlpatterns = [
     path("rooms/<int:room_id>/members/", GroupMembersView.as_view()),
     path("rooms/<int:room_id>/members/<int:user_id>/", GroupMemberDetailView.as_view()),
     path("rooms/<int:room_id>/leave/", GroupLeaveView.as_view()),
+    path("stars/", StarListView.as_view()),
     path("messages/<int:pk>/", MessageDeleteView.as_view()),
     path("messages/<int:pk>/react/", ReactView.as_view()),
     path("messages/<int:pk>/forward/", ForwardMessageView.as_view()),
     path("messages/<int:pk>/pin/", MessagePinView.as_view()),
+    path("messages/<int:pk>/star/", MessageStarView.as_view()),
 ]

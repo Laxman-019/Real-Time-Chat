@@ -101,3 +101,20 @@ class RoomRead(models.Model):
 
     def __str__(self):
         return f"{self.user} read up to #{self.last_read_id} in room {self.room_id}"
+
+
+class Star(models.Model):
+    """A message one person saved for themselves. Stars are private to that person."""
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="stars")
+    message = models.ForeignKey(Message, on_delete=models.CASCADE, related_name="stars")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["user", "message"], name="unique_star")
+        ]
+
+    def __str__(self):
+        return f"{self.user} starred #{self.message_id}"

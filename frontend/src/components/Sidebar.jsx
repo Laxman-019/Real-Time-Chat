@@ -14,7 +14,7 @@ function matches(room, q) {
 export default function Sidebar({
   rooms, activeId, loading, user, onlineIds, permission, muted, receipts, notice, drafts = {},
   onSelect, onNewChat, onLogout, onEnableNotifications, onToggleMute, onToggleReceipts,
-  onTogglePin, onToggleArchive = () => {}, onOpenProfile, onOpenSettings,
+  onTogglePin, onToggleArchive = () => {}, onOpenProfile, onOpenSettings, onOpenStarred,
 }) {
   const [query, setQuery] = useState("");
   const [viewArchived, setViewArchived] = useState(false);
@@ -47,6 +47,14 @@ export default function Sidebar({
           <span className="font-semibold truncate">{myName}</span>
         </button>
         <div className="flex items-center gap-3 shrink-0">
+          <button
+            onClick={onOpenStarred}
+            aria-label="Starred messages"
+            title="Starred messages"
+            className="text-gray-400 hover:text-yellow-300"
+          >
+            ⭐
+          </button>
           <button
             onClick={onOpenSettings}
             aria-label="Settings"
