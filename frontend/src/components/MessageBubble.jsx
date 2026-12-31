@@ -6,8 +6,8 @@ import MessageText from "./MessageText";
 import VoicePlayer from "./VoicePlayer";
 
 export default function MessageBubble({
-  message, isMine, isGroup, myId, showSender, onDelete, onEdit, onReply, onReact, onForward,
-  onPin, onJumpTo, seenBy, showSeenLabel, onMediaLoad,
+  message, isMine, isGroup, myId, showSender, starred = false, onDelete, onEdit, onReply, onReact,
+  onForward, onPin, onStar, onJumpTo, seenBy, showSeenLabel, onMediaLoad,
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
@@ -93,6 +93,16 @@ export default function MessageBubble({
           className={actionBtn}
         >
           📌
+        </button>
+      )}
+      {onStar && (
+        <button
+          onClick={() => onStar(message)}
+          aria-label={starred ? "Unstar message" : "Star message"}
+          title={starred ? "Unstar message" : "Star message"}
+          className={actionBtn}
+        >
+          {starred ? "★" : "☆"}
         </button>
       )}
       {canAct && onEdit && !hasAttachment && (
@@ -256,6 +266,7 @@ export default function MessageBubble({
 
           <p className="text-[10px] text-gray-300/70 text-right mt-1">
             {pinned && <span title="Pinned message">📌 </span>}
+            {starred && !deleted && <span title="Starred message">★ </span>}
             {message.edited_at && !deleted && "edited · "}
             {time}
             {isMine && !deleted && seenBy && (

@@ -295,6 +295,13 @@ class UserConsumer(AsyncWebsocketConsumer):
             "archived_at": event["archived_at"],
         }))
 
+    async def star_changed(self, event):
+        await self.send(text_data=json.dumps({
+            "type": "star_changed",
+            "message_id": event["message_id"],
+            "starred": event["starred"],
+        }))
+
     async def profile_updated(self, event):
         await self.send(text_data=json.dumps({
             "type": "profile_updated",

@@ -27,10 +27,12 @@ const NEAR_BOTTOM_PX = 120;
 const TOP_TRIGGER_PX = 80;
 const MAX_INITIAL_PAGES = 10;   // while looking for the first unread message (about 300 messages)
 const UNREAD_CONTEXT_PX = 48;   // a little history stays visible above the divider
+const NO_STARS = new Set();
 
 export default function ChatWindow({
   room, rooms = [], user, onlineIds, lastSeen = {}, draft = "", onDraftChange, onBack,
   onNewMessage, onRead, onRoomChanged, onLeft, onMuteChange, onBlockChange,
+  starredIds = NO_STARS, onToggleStar, jumpTarget = null, onJumpHandled,
 }) {
   const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -306,6 +308,16 @@ export default function ChatWindow({
       loadOlder();
     }
   }, [messages, hasMore, loading, loadOlder]);
+
+  // Opened from the starred list: once the chat has loaded, scroll to that message
+  useEffect(() => {
+    if (loading || !jumpTarget) return;
+    const timer = setTimeout(() => {
+      jumpToMessage(jumpTarget.id);
+      onJumpHandled?.();
+    }, 150);
+    return () => clearTimeout(timer);
+  }, [loading, jumpTarget, jumpToMessage, onJumpHandled]);
 
   useEffect(() => {
     if (status === "reconnecting") hadDisconnectRef.current = true;
@@ -811,6 +823,7 @@ export default function ChatWindow({
                     isGroup={room.is_group}
                     myId={user.id}
                     showSender={showSender}
+                    starred={starredIds.has(m.id)}
                     seenBy={m.sender.id === user.id && !m.is_deleted ? seenByFor(m.id) : null}
                     showSeenLabel={room.is_group && m.id === lastMineId}
                     onDelete={handleDelete}
@@ -822,6 +835,7 @@ export default function ChatWindow({
                     onReact={handleReact}
                     onForward={setForwarding}
                     onPin={handlePin}
+                    onStar={onToggleStar}
                     onJumpTo={jumpToMessage}
                     onMediaLoad={handleMediaLoad}
                   />

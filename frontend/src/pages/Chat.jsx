@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  archiveRoom, fetchRoom, fetchRooms, fetchSettings, pinRoom, updateSettings,
+  archiveRoom, fetchRoom, fetchRooms, fetchSettings, fetchStars, pinRoom, starMessage,
+  updateSettings,
 } from "../api/chat";
 import ChatWindow from "../components/ChatWindow";
 import NewChatModal from "../components/NewChatModal";
 import Sidebar from "../components/Sidebar";
+import StarredModal from "../components/StarredModal";
 import { useAuth } from "../context/auth";
 import usePresence from "../hooks/usePresence";
 import { loadDrafts, saveDrafts, withDraft } from "../utils/drafts";
@@ -14,6 +16,9 @@ import {
   askPermission, getPermission, isMuted, playPing,
   setMuted as saveMuted, showNotification, unlockAudio,
 } from "../utils/notify";
+import {
+  addStar, removeStarById, removeStarsOfRoom, replaceStarMessage, starredIdSet,
+} from "../utils/stars";
 
 const lastActivity = (room) => room.last_message?.timestamp || room.created_at;
 const byRecent = (a, b) => new Date(lastActivity(b)) - new Date(lastActivity(a));
@@ -40,14 +45,19 @@ export default function Chat() {
   const [receipts, setReceipts] = useState(true);
   const [notice, setNotice] = useState("");
   const [drafts, setDrafts] = useState(() => loadDrafts(user.id));
+  const [stars, setStars] = useState([]);
+  const [showStarred, setShowStarred] = useState(false);
+  const [jumpTarget, setJumpTarget] = useState(null);   // { roomId, id }: scroll here once the chat opens
 
   const activeIdRef = useRef(null);
   const roomsRef = useRef([]);
+  const starsRef = useRef([]);
   const pendingRef = useRef(new Map());
   const snapshotRef = useRef(() => {});
 
   useEffect(() => { activeIdRef.current = activeId; }, [activeId]);
   useEffect(() => { roomsRef.current = rooms; }, [rooms]);
+  useEffect(() => { starsRef.current = stars; }, [stars]);
 
   // Keep drafts in localStorage so they survive a reload
   useEffect(() => { saveDrafts(user.id, drafts); }, [drafts, user.id]);
@@ -71,9 +81,18 @@ export default function Chat() {
     []
   );
 
+  const loadStars = useCallback(
+    () =>
+      fetchStars()
+        .then((data) => setStars(data.stars))
+        .catch(() => {}),
+    []
+  );
+
   useEffect(() => {
     loadRooms().finally(() => setLoading(false));
-  }, [loadRooms]);
+    loadStars();
+  }, [loadRooms, loadStars]);
 
   // Resolves to the room, fetching it if we don't know it yet.
   // Concurrent calls for the same room share one request.
@@ -145,6 +164,13 @@ export default function Chat() {
       } else if (event.type === "profile_updated") {
         loadRooms();   // the server computes private chat names and photos
         if (event.user_id === user.id) refreshUser();
+      } else if (event.type === "star_changed") {
+        // Another tab of mine starred or unstarred something
+        if (!event.starred) {
+          setStars((prev) => removeStarById(prev, event.message_id));
+        } else if (!starsRef.current.some((s) => s.message.id === event.message_id)) {
+          loadStars();
+        }
       } else if (event.type === "room_muted") {
         setRooms((prev) =>
           prev.map((r) => (r.id === event.room_id ? { ...r, is_muted: event.is_muted } : r))
@@ -172,6 +198,7 @@ export default function Chat() {
         setRooms((prev) => prev.filter((r) => r.id !== event.room_id));
         setActiveId((cur) => (cur === event.room_id ? null : cur));
         setDrafts((prev) => withDraft(prev, event.room_id, ""));
+        setStars((prev) => removeStarsOfRoom(prev, event.room_id));
       } else if (event.type === "room_read") {
         setRooms((prev) =>
           prev.map((r) =>
@@ -185,6 +212,7 @@ export default function Chat() {
           )
         );
       } else if (event.type === "room_message_deleted") {
+        setStars((prev) => removeStarById(prev, event.message_id));
         // Server is the source of truth for the new preview and unread count
         fetchRoom(event.room_id)
           .then((fresh) =>
@@ -193,6 +221,7 @@ export default function Chat() {
           .catch(() => {});
       } else if (event.type === "room_message_edited") {
         const edited = event.message;
+        setStars((prev) => replaceStarMessage(prev, edited));
         setRooms((prev) =>
           prev.map((r) => (r.last_message?.id === edited.id ? { ...r, last_message: edited } : r))
         );
@@ -235,7 +264,7 @@ export default function Chat() {
         if (!fromMe && !msg.is_system) announce(msg, room);
       }
     },
-    [ensureRoom, announce, loadRooms, refreshUser, logout, user.id]
+    [ensureRoom, announce, loadRooms, loadStars, refreshUser, logout, user.id]
   );
 
   const { onlineIds, lastSeen, requestSnapshot, status } = usePresence(handleUserEvent);
@@ -244,9 +273,12 @@ export default function Chat() {
 
   const prevStatus = useRef(status);
   useEffect(() => {
-    if (status === "open" && prevStatus.current === "reconnecting") loadRooms();
+    if (status === "open" && prevStatus.current === "reconnecting") {
+      loadRooms();
+      loadStars();
+    }
     prevStatus.current = status;
-  }, [status, loadRooms]);
+  }, [status, loadRooms, loadStars]);
 
   const handleNewMessage = useCallback((roomId, message) => {
     setRooms((prev) => {
@@ -278,6 +310,7 @@ export default function Chat() {
     setRooms((prev) => prev.filter((r) => r.id !== roomId));
     setActiveId(null);
     setDrafts((prev) => withDraft(prev, roomId, ""));
+    setStars((prev) => removeStarsOfRoom(prev, roomId));
   }, []);
 
   const handleMuteChange = useCallback((roomId, muted) => {
@@ -320,6 +353,7 @@ export default function Chat() {
   };
 
   const sortedRooms = useMemo(() => [...rooms].sort(byPinnedThenRecent), [rooms]);
+  const starredIds = useMemo(() => starredIdSet(stars), [stars]);
 
   const flash = useCallback((text) => {
     setNotice(text);
@@ -369,6 +403,36 @@ export default function Chat() {
     [flash]
   );
 
+  // Stars are private to me; the list updates at once and the server confirms
+  const toggleStar = useCallback(
+    async (message) => {
+      const starring = !starsRef.current.some((s) => s.message.id === message.id);
+      setStars((prev) => (starring ? addStar(prev, message) : removeStarById(prev, message.id)));
+      try {
+        await starMessage(message.id, starring);
+      } catch (err) {
+        loadStars();   // put the list back the way the server has it
+        flash(err.response?.data?.detail || "Could not change the star.");
+      }
+    },
+    [loadStars, flash]
+  );
+
+  const selectRoom = useCallback((roomId) => {
+    setJumpTarget(null);
+    setActiveId(roomId);
+  }, []);
+
+  // Opens the chat a starred message belongs to and scrolls to it
+  const openStar = (star) => {
+    const roomId = star.message.room;
+    setShowStarred(false);
+    setActiveId(roomId);
+    setJumpTarget({ roomId, id: star.message.id });
+  };
+
+  const handleJumpHandled = useCallback(() => setJumpTarget(null), []);
+
   // Muted and archived chats don't count towards the tab title
   const totalUnread = rooms.reduce(
     (n, r) => (r.is_muted || r.archived_at ? n : n + (r.unread_count || 0)),
@@ -396,7 +460,7 @@ export default function Chat() {
           receipts={receipts}
           notice={notice}
           drafts={drafts}
-          onSelect={setActiveId}
+          onSelect={selectRoom}
           onNewChat={() => setShowModal(true)}
           onLogout={logout}
           onEnableNotifications={enableNotifications}
@@ -406,6 +470,7 @@ export default function Chat() {
           onToggleArchive={toggleArchive}
           onOpenProfile={() => navigate("/profile")}
           onOpenSettings={() => navigate("/settings")}
+          onOpenStarred={() => setShowStarred(true)}
         />
       </aside>
 
@@ -427,6 +492,10 @@ export default function Chat() {
             onLeft={handleLeft}
             onMuteChange={handleMuteChange}
             onBlockChange={handleBlockChange}
+            starredIds={starredIds}
+            onToggleStar={toggleStar}
+            jumpTarget={jumpTarget && jumpTarget.roomId === activeRoom.id ? jumpTarget : null}
+            onJumpHandled={handleJumpHandled}
           />
         ) : (
           <div className="flex-1 flex items-center justify-center text-gray-500">
@@ -437,6 +506,17 @@ export default function Chat() {
 
       {showModal && (
         <NewChatModal onClose={() => setShowModal(false)} onRoomReady={handleRoomReady} />
+      )}
+
+      {showStarred && (
+        <StarredModal
+          stars={stars}
+          rooms={rooms}
+          myId={user.id}
+          onClose={() => setShowStarred(false)}
+          onOpen={openStar}
+          onUnstar={toggleStar}
+        />
       )}
     </div>
   );
