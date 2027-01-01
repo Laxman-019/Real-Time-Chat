@@ -1,20 +1,7 @@
 import { useEffect, useState } from "react";
 import { searchMessages } from "../api/chat";
 import { dayLabel } from "../utils/dates";
-
-function Highlight({ text, query }) {
-  const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const parts = text.split(new RegExp(`(${escaped})`, "gi"));
-  return parts.map((part, i) =>
-    part.toLowerCase() === query.toLowerCase() ? (
-      <mark key={i} className="bg-yellow-400/40 text-white rounded px-0.5">
-        {part}
-      </mark>
-    ) : (
-      <span key={i}>{part}</span>
-    )
-  );
-}
+import Highlight from "./Highlight";
 
 export default function ChatSearch({ roomId, onPick, onClose }) {
   const [query, setQuery] = useState("");
