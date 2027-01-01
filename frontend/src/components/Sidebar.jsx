@@ -15,6 +15,7 @@ export default function Sidebar({
   rooms, activeId, loading, user, onlineIds, permission, muted, receipts, notice, drafts = {},
   onSelect, onNewChat, onLogout, onEnableNotifications, onToggleMute, onToggleReceipts,
   onTogglePin, onToggleArchive = () => {}, onOpenProfile, onOpenSettings, onOpenStarred,
+  renderMessageResults,
 }) {
   const [query, setQuery] = useState("");
   const [viewArchived, setViewArchived] = useState(false);
@@ -263,6 +264,8 @@ export default function Sidebar({
             </div>
           );
         })}
+
+        {searching && renderMessageResults?.(query.trim())}
       </div>
     </div>
   );

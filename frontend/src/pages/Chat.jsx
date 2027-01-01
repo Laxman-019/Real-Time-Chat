@@ -5,6 +5,7 @@ import {
   updateSettings,
 } from "../api/chat";
 import ChatWindow from "../components/ChatWindow";
+import MessageSearchResults from "../components/MessageSearchResults";
 import NewChatModal from "../components/NewChatModal";
 import Sidebar from "../components/Sidebar";
 import StarredModal from "../components/StarredModal";
@@ -423,12 +424,15 @@ export default function Chat() {
     setActiveId(roomId);
   }, []);
 
-  // Opens the chat a starred message belongs to and scrolls to it
-  const openStar = (star) => {
-    const roomId = star.message.room;
-    setShowStarred(false);
+  // Opens a chat and scrolls to one of its messages (used by the starred list and by search)
+  const openMessage = useCallback((roomId, messageId) => {
     setActiveId(roomId);
-    setJumpTarget({ roomId, id: star.message.id });
+    setJumpTarget({ roomId, id: messageId });
+  }, []);
+
+  const openStar = (star) => {
+    setShowStarred(false);
+    openMessage(star.message.room, star.message.id);
   };
 
   const handleJumpHandled = useCallback(() => setJumpTarget(null), []);
@@ -471,6 +475,14 @@ export default function Chat() {
           onOpenProfile={() => navigate("/profile")}
           onOpenSettings={() => navigate("/settings")}
           onOpenStarred={() => setShowStarred(true)}
+          renderMessageResults={(query) => (
+            <MessageSearchResults
+              query={query}
+              rooms={sortedRooms}
+              myId={user.id}
+              onOpen={(message) => openMessage(message.room, message.id)}
+            />
+          )}
         />
       </aside>
 
